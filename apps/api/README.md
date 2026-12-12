@@ -4,7 +4,7 @@ The Express API Gateway validates public GitHub repository URLs, establishes aut
 
 ## Current foundation
 
-Module 1.5 implements the local HTTP server, environment validation, middleware, and health probes. It uses Express 5, strict TypeScript, Zod, dotenv, Helmet, CORS, Pino with pino-http, and express-rate-limit. Nx provides build and serve targets, infers lint from the workspace ESLint configuration, and runs the existing Vitest setup. The project is tagged `type:service`, `type:backend`, and `scope:api`.
+Module 1.5 implements the local HTTP server, environment validation, middleware, and health probes. It uses Express 5, strict TypeScript, Zod, dotenv, Helmet, CORS, Pino with pino-http, and express-rate-limit. Nx provides build and serve targets, infers lint from the workspace ESLint configuration, and runs the existing Vitest setup. The project is tagged `type:service` and `scope:api`.
 
 ```text
 apps/api/

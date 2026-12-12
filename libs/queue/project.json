@@ -1,0 +1,20 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "queue",
+  "projectType": "library",
+  "sourceRoot": "libs/queue/src",
+  "tags": ["type:lib", "scope:queue", "platform:backend"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "cache": true,
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "libs/queue/src/index.ts",
+        "rootDir": "libs/queue/src",
+        "tsConfig": "libs/queue/tsconfig.lib.json",
+        "outputPath": "dist/libs/queue"
+      }
+    }
+  }
+}

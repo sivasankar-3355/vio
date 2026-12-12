@@ -1,0 +1,20 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "risk-engine",
+  "projectType": "library",
+  "sourceRoot": "libs/risk-engine/src",
+  "tags": ["type:lib", "scope:risk-engine", "platform:backend"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "cache": true,
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "libs/risk-engine/src/index.ts",
+        "rootDir": "libs/risk-engine/src",
+        "tsConfig": "libs/risk-engine/tsconfig.lib.json",
+        "outputPath": "dist/libs/risk-engine"
+      }
+    }
+  }
+}

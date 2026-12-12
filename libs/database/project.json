@@ -1,0 +1,20 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "database",
+  "projectType": "library",
+  "sourceRoot": "libs/database/src",
+  "tags": ["type:lib", "scope:database", "platform:backend"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "cache": true,
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "libs/database/src/index.ts",
+        "rootDir": "libs/database/src",
+        "tsConfig": "libs/database/tsconfig.lib.json",
+        "outputPath": "dist/libs/database"
+      }
+    }
+  }
+}

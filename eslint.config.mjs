@@ -1,56 +1,93 @@
-import nx from "@nx/eslint-plugin";
+import { builtinModules } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import nx from '@nx/eslint-plugin';
 
-const eslintConfig = [
-    ...nx.configs["flat/base"],
-    ...nx.configs["flat/typescript"],
-    ...nx.configs["flat/javascript"],
-    {
-        ignores: [
-            "**/dist",
-            "**/out-tsc"
-        ]
-    },
-    {
-        files: [
-            "**/*.ts",
-            "**/*.tsx",
-            "**/*.js",
-            "**/*.jsx"
+const workspaceRoot = fileURLToPath(new URL('.', import.meta.url));
+const commonLibraries = ['shared-types', 'observability'];
+const scannerLibraries = ['repository-utils', 'scanner-sdk'];
+const serviceWithQueue = ['database', 'queue'];
+const agentLibraries = ['llm-client'];
+const scopedImports = [
+  [['dashboard', 'workload-identity-issuer'], []],
+  [['api', 'memory-service', 'audit-service'], ['database']],
+  [['orchestrator', 'remediation'], agentLibraries],
+  [['repository-intelligence'], [...agentLibraries, 'repository-utils']],
+  [['tool-gateway', 'worker-dispatcher'], serviceWithQueue],
+  [['finding-processing'], ['finding-normalizer', 'risk-engine', 'scanner-sdk', ...serviceWithQueue]],
+  [['repository-checkout'], ['repository-utils']],
+  [['sast', 'sca', 'secrets', 'api-security', 'container', 'iac', 'ai-security'], scannerLibraries],
+].flatMap(([scopes, libraries]) => scopes.map((scope) => ({
+  sourceTag: `scope:${scope}`,
+  onlyDependOnLibsWithTags: [...commonLibraries, ...libraries].map((name) => `scope:${name}`),
+})));
+
+const databaseAndQueuePackages = ['mongodb', 'mongodb/**', 'mongoose', 'mongoose/**',
+  'redis', 'redis/**', 'ioredis', 'ioredis/**', 'bullmq', 'bullmq/**'];
+const backendPackages = [...databaseAndQueuePackages, 'express', 'express/**',
+  'pino', 'pino/**', 'pino-http', 'pino-http/**', 'dotenv', 'dotenv/**',
+  'cors', 'cors/**', 'helmet', 'helmet/**', 'express-rate-limit', 'express-rate-limit/**',
+  '@kubernetes/client-node', '@kubernetes/client-node/**', 'ollama', 'ollama/**'];
+
+const deepLibraryImport = {
+  group: ['@vio/*/*'],
+  message: 'Import from the library public entry point, @vio/<library>.',
+};
+
+export default [
+  ...nx.configs['flat/base'],
+  ...nx.configs['flat/typescript'],
+  ...nx.configs['flat/javascript'],
+  { ignores: ['**/dist', '**/out-tsc'] },
+  {
+    files: ['**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [deepLibraryImport] }],
+      '@nx/enforce-module-boundaries': ['error', {
+        enforceBuildableLibDependency: true,
+        banTransitiveDependencies: true,
+        checkNestedExternalImports: true,
+        allow: ['^\\.\\./\\.\\./eslint\\.config\\.mjs$'],
+        depConstraints: [
+          { sourceTag: '*', onlyDependOnLibsWithTags: ['type:lib'] },
+          {
+            sourceTag: 'type:frontend',
+            notDependOnLibsWithTags: ['platform:backend'],
+            bannedExternalImports: backendPackages,
+          },
+          {
+            sourceTag: 'type:worker',
+            notDependOnLibsWithTags: ['scope:database', 'scope:queue'],
+            bannedExternalImports: [...databaseAndQueuePackages, '@kubernetes/client-node', '@kubernetes/client-node/**'],
+          },
+          {
+            sourceTag: '/^scope:(?!finding-processing$).+$/',
+            notDependOnLibsWithTags: ['scope:finding-normalizer', 'scope:risk-engine'],
+          },
+          { sourceTag: 'type:lib', onlyDependOnLibsWithTags: ['scope:shared-types', 'scope:observability'] },
+          { sourceTag: 'scope:shared-types', notDependOnLibsWithTags: ['type:lib'], allowedExternalImports: [] },
+          { sourceTag: 'scope:observability', notDependOnLibsWithTags: ['type:lib'], allowedExternalImports: [] },
+          ...scopedImports,
         ],
-        rules: {
-            "@nx/enforce-module-boundaries": [
-                "error",
-                {
-                    enforceBuildableLibDependency: true,
-                    allow: [
-                        "^.*/eslint(\\.base)?\\.config\\.[cm]?[jt]s$"
-                    ],
-                    depConstraints: [
-                        {
-                            sourceTag: "*",
-                            onlyDependOnLibsWithTags: [
-                                "*"
-                            ]
-                        }
-                    ]
-                }
-            ]
-        }
+      }],
     },
-    {
-        files: [
-            "**/*.ts",
-            "**/*.tsx",
-            "**/*.cts",
-            "**/*.mts",
-            "**/*.js",
-            "**/*.jsx",
-            "**/*.cjs",
-            "**/*.mjs"
-        ],
-        // Override or add rules here
-        rules: {}
-    }
+  },
+  {
+    basePath: workspaceRoot,
+    files: ['apps/dashboard/**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs}'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: builtinModules.filter((name) => !name.startsWith('node:')),
+        patterns: [deepLibraryImport, { group: ['node:*'], message: 'Use browser-compatible APIs.' }],
+      }],
+    },
+  },
+  {
+    basePath: workspaceRoot,
+    files: ['libs/{shared-types,observability}/src/**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs}'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{ regex: '^(?!\\.{1,2}/)', message: 'This library is dependency-free.' }],
+      }],
+    },
+  },
 ];
-
-export default eslintConfig;

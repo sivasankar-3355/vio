@@ -1,0 +1,20 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "shared-types",
+  "projectType": "library",
+  "sourceRoot": "libs/shared-types/src",
+  "tags": ["type:lib", "scope:shared-types"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "cache": true,
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "libs/shared-types/src/index.ts",
+        "rootDir": "libs/shared-types/src",
+        "tsConfig": "libs/shared-types/tsconfig.lib.json",
+        "outputPath": "dist/libs/shared-types"
+      }
+    }
+  }
+}

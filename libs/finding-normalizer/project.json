@@ -1,0 +1,20 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "finding-normalizer",
+  "projectType": "library",
+  "sourceRoot": "libs/finding-normalizer/src",
+  "tags": ["type:lib", "scope:finding-normalizer", "platform:backend"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "cache": true,
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "libs/finding-normalizer/src/index.ts",
+        "rootDir": "libs/finding-normalizer/src",
+        "tsConfig": "libs/finding-normalizer/tsconfig.lib.json",
+        "outputPath": "dist/libs/finding-normalizer"
+      }
+    }
+  }
+}

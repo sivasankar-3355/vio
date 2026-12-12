@@ -1,0 +1,20 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "llm-client",
+  "projectType": "library",
+  "sourceRoot": "libs/llm-client/src",
+  "tags": ["type:lib", "scope:llm-client", "platform:backend"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "cache": true,
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "libs/llm-client/src/index.ts",
+        "rootDir": "libs/llm-client/src",
+        "tsConfig": "libs/llm-client/tsconfig.lib.json",
+        "outputPath": "dist/libs/llm-client"
+      }
+    }
+  }
+}

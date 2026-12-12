@@ -3,7 +3,7 @@
   "name": "api",
   "projectType": "application",
   "sourceRoot": "apps/api/src",
-  "tags": ["type:service", "type:backend", "scope:api"],
+  "tags": ["type:service", "scope:api"],
   "targets": {
     "build": {
       "executor": "@nx/js:tsc",

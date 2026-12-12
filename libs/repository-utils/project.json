@@ -1,0 +1,20 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "repository-utils",
+  "projectType": "library",
+  "sourceRoot": "libs/repository-utils/src",
+  "tags": ["type:lib", "scope:repository-utils", "platform:backend"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "cache": true,
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "libs/repository-utils/src/index.ts",
+        "rootDir": "libs/repository-utils/src",
+        "tsConfig": "libs/repository-utils/tsconfig.lib.json",
+        "outputPath": "dist/libs/repository-utils"
+      }
+    }
+  }
+}

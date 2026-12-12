@@ -17,6 +17,9 @@
     }
   },
   "targetDefaults": {
+    "@nx/js:tsc": {
+      "dependsOn": ["^build"]
+    },
     "@angular/build:application": {
       "cache": true,
       "dependsOn": [

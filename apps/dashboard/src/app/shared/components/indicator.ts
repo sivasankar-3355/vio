@@ -1,12 +1,13 @@
 import { Component, input } from '@angular/core';
+import type { VulnerabilitySeverity } from '@vio/shared-types';
+
+type IndicatorKind = VulnerabilitySeverity | 'success' | 'warning' | 'error' | 'running' | 'pending';
 
 const labels = {
   critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low',
   informational: 'Informational', success: 'Completed', warning: 'Partial',
   error: 'Failed', running: 'Running', pending: 'Pending',
-} as const;
-
-type IndicatorKind = keyof typeof labels;
+} satisfies Record<IndicatorKind, string>;
 
 @Component({
   selector: 'vio-indicator',
