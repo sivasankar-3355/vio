@@ -366,7 +366,27 @@ Use Deployments and Services where appropriate for long-running components. Use 
 | Workload limits | CPU and memory limits, execution deadlines, and Job cleanup policies |
 | Supply chain and sandboxing | Trusted and pinned images, image scanning and supply chain verification, and stronger sandbox runtimes where the threat model requires them |
 
-Use Kind initially and EKS later, with shared Kustomize bases and environment overlays. Ollama and Qwen initially run on the developer’s Mac outside Kind. Restrict access to the inference endpoint.
+Use Kind initially and EKS later, with shared Kustomize bases and environment overlays.
+
+### Local LLM development
+
+Ollama runs natively on the developer’s Apple Silicon Mac outside Kind. Start it manually with [`scripts/start-ollama.sh`](scripts/start-ollama.sh), inspect API health and model state with [`scripts/check-ollama.sh`](scripts/check-ollama.sh), and unload the model and stop the Vio-managed server with [`scripts/stop-ollama.sh`](scripts/stop-ollama.sh).
+
+| Setting | Local value |
+| --- | --- |
+| Provider | Ollama |
+| Model | `qwen3.5:4b` |
+| Quantization | Q4_K_M (GGUF, verified with `ollama show`) |
+| Default context | 4,096 tokens |
+| Concurrent inferences | 1 |
+| Maximum loaded models | 1 |
+| Idle model timeout | 2 minutes |
+| Inference request settings | Temperature 0.1 and thinking disabled initially where supported |
+| Endpoint | `http://127.0.0.1:11434` |
+
+The Orchestrator, Repository Intelligence and Remediation agents will eventually share this instance. Each agent keeps its own context, system instructions, workload identity and authorization. The endpoint is loopback-only, cloud inference is disabled, and startup is manual. Kubernetes access to the host inference endpoint is deferred.
+
+When installing the model on Apple Silicon, use `ollama pull qwen3.5:4b --runner llamacpp` to select the Q4_K_M variant under the requested tag. Confirm the quantization with `ollama show qwen3.5:4b` before running inference.
 
 ## Data storage and ownership
 
