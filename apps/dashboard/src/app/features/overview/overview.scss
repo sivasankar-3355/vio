@@ -1,0 +1,12 @@
+@use '../../../styles/tokens' as tokens;
+
+.metrics, .overview-grid { display: grid; gap: var(--space-4); }
+.metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: var(--space-4); }
+.overview-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.history-link { display: inline-flex; align-items: center; gap: var(--space-1); font-size: .8125rem; }
+@media (max-width: tokens.$compact) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: tokens.$mobile) {
+  .overview-grid { grid-template-columns: minmax(0, 1fr); }
+}

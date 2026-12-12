@@ -1,0 +1,31 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--violet);
+  color: var(--on-primary);
+  text-decoration: none;
+  white-space: nowrap;
+  font-weight: 600;
+  cursor: pointer;
+}
+.button:hover { background: var(--violet-active); }
+.field-label { display: block; font-weight: 600; margin-bottom: var(--space-2); }
+.text-input {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
+.text-input::placeholder { color: var(--text-muted); }
+.text-input[aria-invalid='true'] { border-color: var(--error); }
+.field-message { margin-top: var(--space-2); color: var(--error); }

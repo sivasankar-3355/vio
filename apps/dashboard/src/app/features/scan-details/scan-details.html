@@ -1,0 +1,32 @@
+<vio-page-header title="Assessment Details" description="Assessment records are pending API integration." />
+
+<div class="detail-grid">
+  <vio-panel title="Repository information" icon="repository">
+    <dl>
+      <div><dt>Assessment ID</dt><dd><code>{{ scanId() ?? 'Unavailable' }}</code></dd></div>
+      <div><dt>Repository</dt><dd>Unavailable</dd></div>
+      <div><dt>Commit SHA</dt><dd>Unavailable</dd></div>
+      <div><dt>Scan status</dt><dd>Unavailable</dd></div>
+    </dl>
+  </vio-panel>
+  <vio-panel title="Assessment coverage" icon="coverage">
+    <vio-empty-state icon="coverage" title="No coverage data available"
+      description="Applicable checks and coverage limitations will appear here." />
+  </vio-panel>
+  <vio-panel title="Scanner execution status" icon="history">
+    <vio-empty-state icon="history" title="No execution data available"
+      description="Scanner status and execution outcomes will appear here." />
+  </vio-panel>
+  <vio-panel title="Severity summary" icon="distribution">
+    <vio-empty-state icon="distribution" title="No severity data available"
+      description="Finding counts by severity will appear here." />
+  </vio-panel>
+  <vio-panel title="Security findings" icon="findings">
+    <vio-empty-state icon="findings" title="No findings available"
+      description="Validated security findings will appear here." />
+  </vio-panel>
+  <vio-panel title="Remediation recommendations" icon="shield">
+    <vio-empty-state icon="shield" title="No recommendations available"
+      description="Remediation guidance will appear when findings have been reviewed." />
+  </vio-panel>
+</div>

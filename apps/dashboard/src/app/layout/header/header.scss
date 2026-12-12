@@ -1,0 +1,39 @@
+@use '../../../styles/tokens' as tokens;
+
+header {
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-6);
+  background: var(--panel);
+  border-bottom: var(--line);
+}
+.menu {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  background: var(--panel);
+  color: var(--text);
+  border: var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.workspace {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: var(--line);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+@media (max-width: tokens.$mobile) {
+  header { padding-inline: var(--space-4); }
+  .menu { display: inline-flex; }
+  .workspace { text-align: center; line-height: 1.15; }
+}
