@@ -1,0 +1,11 @@
+{
+  "name": "vio",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "npm@10.9.3",
+  "devDependencies": {
+    "@nx/js": "24.1.1",
+    "nx": "24.1.1",
+    "typescript": "5.9.3"
+  }
+}
