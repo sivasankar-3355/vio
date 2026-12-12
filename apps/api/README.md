@@ -1,3 +1,88 @@
 # API Gateway
 
 The Express API Gateway validates public GitHub repository URLs, establishes authoritative scan scope, and creates MongoDB scan records. It owns validated scan state transitions, including snapshot binding and completion. It initiates the Orchestrator through an authenticated internal API request that the receiver authorizes with OPA. It serves scan history, progress, findings, coverage, and recommendations to the dashboard.
+
+## Current foundation
+
+Module 1.5 implements the local HTTP server, environment validation, middleware, and health probes. It uses Express 5, strict TypeScript, Zod, dotenv, Helmet, CORS, Pino with pino-http, and express-rate-limit. Nx provides build and serve targets, infers lint from the workspace ESLint configuration, and runs the existing Vitest setup. The project is tagged `type:service`, `type:backend`, and `scope:api`.
+
+```text
+apps/api/
+├── .env.example
+├── project.json
+├── eslint.config.mjs
+├── tsconfig.app.json
+├── tsconfig.spec.json
+├── src/
+│   ├── app.ts              # Express factory and middleware composition
+│   ├── main.ts             # Configuration, HTTP listener, and shutdown
+│   ├── config/             # Environment schema and structured logging
+│   ├── controllers/        # Health responses
+│   ├── errors/             # Application error contract
+│   ├── middleware/         # Request validation and error responses
+│   ├── routes/             # Health routing
+│   └── validators/         # GitHub repository URL parsing
+└── test/                   # Local HTTP, configuration, and URL tests
+```
+
+## Development
+
+Run from the repository root with Node.js 22 and the workspace npm version.
+
+```sh
+npm ci
+npx nx serve api
+npx nx build api
+npx nx lint api
+npx nx test api
+```
+
+The development server listens at `http://127.0.0.1:3000` by default. The build emits `dist/apps/api/main.js`. To run the built server with the workspace dependencies installed, use `node dist/apps/api/main.js` from the repository root.
+
+### Environment
+
+Defaults work without an environment file. For local overrides, copy `apps/api/.env.example` to `apps/api/.env`. The existing Git ignore rules exclude local environment files. Process environment variables take precedence over the file. Invalid supported settings stop startup, and diagnostics report variable names without their values.
+
+| Variable | Default | Accepted values |
+| --- | --- | --- |
+| `NODE_ENV` | `development` | `development`, `test`, or `production` |
+| `HOST` | `127.0.0.1` | `127.0.0.1` or `::1` for loopback-only access |
+| `PORT` | `3000` | Decimal integer from 1 to 65535 |
+| `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, or `silent` |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:4200` | Comma-separated exact HTTP(S) origins, including a port where applicable |
+| `REQUEST_BODY_LIMIT` | `100kb` | Positive decimal integer with a `b`, `kb`, or `mb` suffix |
+| `RATE_LIMIT_WINDOW_MS` | `60000` | Positive integer up to the Node timer limit of 2147483647 |
+| `RATE_LIMIT_MAX_REQUESTS` | `120` | Positive safe integer per client IP and window |
+
+The CORS default matches the dashboard's documented development URL. Add the exact origin to the list if you use another dashboard port or hostname. The deployment module will configure an appropriate container bind address for Kubernetes.
+
+### Health and shutdown
+
+| Method and path | Responses |
+| --- | --- |
+| `GET /health/live` | `200` with `{"status":"ok"}` while the server can answer |
+| `GET /health/ready` | `200` with `{"status":"ready"}` after initialization, or `503` with `{"status":"not_ready"}` while unready or draining |
+
+Health responses disable caching. Readiness currently measures application state. Dependency-specific checks belong with the future MongoDB, Redis, and other integrations. SIGINT and SIGTERM clear readiness and close the listener. In-flight requests have up to ten seconds to finish, after which remaining connections are closed and the process returns a failure status.
+
+## Middleware order
+
+1. Pino HTTP generates a server-owned `X-Request-Id` and logs the method, registered route pattern when matched, status and duration. Serializers and redaction exclude request URLs, query strings, headers, bodies, and raw exceptions. Operational logging is separate from future security audit events.
+2. Helmet applies the default security headers. Express framework identification and proxy trust are disabled.
+3. CORS applies the explicit origin allowlist and handles allowed preflights. Credentialed CORS is disabled. CORS is a browser control. Authentication and authorization require their own enforcement.
+4. Health routes run before rate limiting and JSON parsing.
+5. The in-memory limiter counts requests by direct peer IP and returns a sanitized `429`. Its state is process-local. A distributed production deployment will require a distributed abuse-control strategy.
+6. Express parses JSON with the configured byte limit and rejects compressed bodies. Route-specific Zod middleware can validate body, parameters and query inputs. Handlers read the parsed result from `response.locals.validated`.
+7. The versioned router is mounted at `/api/v1`. The final middleware returns sanitized JSON errors with stable codes and the request ID.
+
+### Repository URL validation
+
+`parseGitHubRepositoryUrl` checks the original string before using the native URL parser. It accepts an HTTPS URL with the exact `github.com` hostname, a valid owner and repository, and an optional `.git` suffix, trailing slash, or explicit `:443`. It returns the canonical HTTPS URL without those optional parts and the validated owner and repository names.
+
+The validator rejects credentials, non-default and ambiguous port spellings, alternate hosts, additional path segments, queries, fragments, encoded paths, traversal, and malformed input. It performs no network access, DNS resolution, or Git commands. Format validation leaves repository existence and visibility unverified. Checkout must still enforce SSRF protection, safe redirect handling, and safe Git execution.
+
+### Versioned API conventions
+
+`/api/v1` is reserved for the future application API. Planned routes include `POST /api/v1/scans` for scan initiation, `GET /api/v1/scans` and `GET /api/v1/scans/:scanId` for history and progress, and `GET /api/v1/scans/:scanId/findings` for per-scan findings. These paths currently return the standard `404` for application requests.
+
+The gateway is for trusted local access in this module. Workload identity, OPA enforcement, authorized Orchestrator calls, database access, and scan execution are deferred to their assigned modules.

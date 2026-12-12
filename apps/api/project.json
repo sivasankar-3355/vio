@@ -1,0 +1,40 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "api",
+  "projectType": "application",
+  "sourceRoot": "apps/api/src",
+  "tags": ["type:service", "type:backend", "scope:api"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "cache": true,
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "apps/api/src/main.ts",
+        "rootDir": "apps/api/src",
+        "tsConfig": "apps/api/tsconfig.app.json",
+        "outputPath": "dist/apps/api",
+        "generatePackageJson": false
+      }
+    },
+    "serve": {
+      "executor": "@nx/js:node",
+      "continuous": true,
+      "options": {
+        "buildTarget": "api:build",
+        "inspect": false
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "options": {
+        "commands": [
+          "tsc --project apps/api/tsconfig.spec.json",
+          "vitest run --root apps/api"
+        ],
+        "parallel": false
+      }
+    }
+  }
+}

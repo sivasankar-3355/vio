@@ -8,8 +8,9 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 1.2 | Complete | Component placeholders and planned source dependency boundaries |
 | 1.3 | Complete | Architecture v1.0 freeze, updated development instructions and roadmap, and workload identity issuer and finding processing placeholders |
 | 1.4 | Complete | Standalone Angular dashboard with a violet and white theme |
-| 1.5 | Next | Express backend foundation |
-| 1.6–1.7 | Pending | Shared libraries, linting, testing, and environment configuration |
+| 1.5 | Complete | Express API Gateway foundation with health probes and local HTTP security controls |
+| 1.6 | Next | Shared library foundation |
+| 1.7 | Pending | Linting, testing, and environment configuration |
 | 2–17 | Pending | Database and scan lifecycle through end-to-end security testing and threat model validation |
 
 ## Architecture v1.0 amendment
@@ -33,6 +34,15 @@ Finding Processing owns artifact handling and result processing. The Worker Disp
 - All assessment data and scan execution are pending API integration. The dashboard displays empty states and validates only the input format.
 - See the [dashboard README](apps/dashboard/README.md) for commands and conventions.
 
+## Express API Gateway foundation
+
+- Registered `api` with build, serve, lint, and test targets. The project uses strict TypeScript and retains the architecture's `type:service` classification alongside the requested `type:backend` and `scope:api` tags.
+- Added Express 5.3.0, Zod, dotenv, Helmet, CORS, Pino, pino-http, express-rate-limit, and the Node, Express, and CORS type definitions. The gateway defaults to `http://127.0.0.1:3000` and allows the verified Angular development origin `http://localhost:4200`.
+- Implemented liveness and readiness, graceful signal handling, environment validation, server-generated request IDs, structured and sanitized logs, exact-origin CORS, process-local rate limiting, bounded JSON parsing, and consistent error responses. Added reusable Zod request validation and strict GitHub repository URL parsing for future scan routes.
+- Verified `npm ci`, Nx builds and lint for both projects, 82 API tests, and 36 dashboard tests. Verified the Nx development server and loopback binding, startup failure for invalid configuration and occupied ports, and graceful draining of a live request during shutdown.
+- The versioned API prefix is reserved. Frontend integration, scan initiation, data access, workload authorization, dependency readiness checks, and Orchestrator communication are pending. URL validation checks syntax only, and rate limiting is process-local.
+- See the [API Gateway README](apps/api/README.md) for settings, commands, and endpoint conventions.
+
 ## Architectural decisions
 
 - Assess public GitHub repositories in a trusted local deployment. Use deterministic checkout and discovery before model-assisted planning.
@@ -50,8 +60,8 @@ Finding Processing owns artifact handling and result processing. The Worker Disp
 
 ## Known issues and limitations
 
-- Nx discovers the Angular dashboard. The remaining application and worker placeholders contain documentation only. Infrastructure and runtime security controls are planned.
-- After installing dashboard dependencies, npm reported eight low and four moderate dependency advisories. `npm audit --omit=dev` reported zero production dependency advisories.
+- Nx discovers the Angular dashboard and Express API Gateway. The remaining application and worker placeholders contain documentation only. Platform infrastructure and its runtime security controls are planned.
+- After Module 1.5, npm continued to report eight low and four moderate development dependency advisories. `npm audit --omit=dev` reported zero production dependency advisories.
 - A future publicly exposed deployment requires access and abuse controls beyond the trusted-local design.
 
 Architecture v1.0 documents intended controls. Runtime enforcement, identity issuance, GridFS integration, queue consumers, and scanner coverage remain pending.
