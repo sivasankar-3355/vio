@@ -1,3 +1,3 @@
 # Memory Service
 
-Owns storage and retrieval of assessment context and prior observations through a service contract. Agents access retained context through this service.
+Validates retrieval requests and enforces scan-scoped access to retained assessment context. Retrieved content is untrusted. Use Qdrant only when vector retrieval is needed.

@@ -1,3 +1,3 @@
 # SAST Worker
 
-Analyzes source code statically for security findings and reports supporting evidence.
+Uses Semgrep with controlled security rules to analyze source code statically and report security findings with supporting evidence.

@@ -1,3 +1,3 @@
 # API Security Worker
 
-Reviews API specifications and checked-in API definitions for security issues through static analysis.
+Reviews OpenAPI specifications, contracts, and checked-in API source for security issues through static analysis.

@@ -1,3 +1,3 @@
 # Secrets Worker
 
-Checks repository snapshots for potential exposed credentials and reports locations with redacted evidence.
+Uses Gitleaks to find possible exposed credentials in repository snapshots. Secret values are redacted before persistence, logging, or LLM processing.

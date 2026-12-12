@@ -1,3 +1,3 @@
 # Orchestrator
 
-AI agent that coordinates assessments, delegates repository analysis and remediation to the other two agents, and requests deterministic work through the tool gateway. It tracks assessment progress and assembles results.
+AI agent that owns the assessment lifecycle. It coordinates mandatory deterministic checkout and repository discovery before asking Qwen for a structured scan plan. Deterministic validation preserves baseline coverage. All A2A and worker operation requests go through the Tool Gateway. It reads processed findings and execution summaries from Finding Processing through an authorized internal API, requests remediation through the Tool Gateway, and coordinates completion. It uses the applicable deterministic baseline when Qwen fails and excludes raw scanner output from LLM context.

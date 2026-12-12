@@ -1,3 +1,3 @@
 # SCA Worker
 
-Analyzes dependency manifests and lockfiles for known vulnerable components.
+Uses OSV-Scanner to identify vulnerable dependencies from supported manifests and lockfiles.
