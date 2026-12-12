@@ -15,6 +15,9 @@
         "tsConfig": "libs/database/tsconfig.lib.json",
         "outputPath": "dist/libs/database"
       }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p libs/database/tsconfig.lib.json"
     }
   }
 }

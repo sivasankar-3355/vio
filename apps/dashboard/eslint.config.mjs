@@ -11,8 +11,14 @@ export default [
     processor: template.processors['extract-inline-html'],
     rules: {
       ...angular.configs.recommended.rules,
-      '@angular-eslint/directive-selector': ['error', { type: 'attribute', prefix: 'vio', style: 'camelCase' }],
-      '@angular-eslint/component-selector': ['error', { type: 'element', prefix: 'vio', style: 'kebab-case' }],
+      '@angular-eslint/directive-selector': [
+        'error',
+        { type: 'attribute', prefix: 'vio', style: 'camelCase' },
+      ],
+      '@angular-eslint/component-selector': [
+        'error',
+        { type: 'element', prefix: 'vio', style: 'kebab-case' },
+      ],
     },
   },
   {

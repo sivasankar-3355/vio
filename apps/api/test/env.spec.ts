@@ -16,16 +16,18 @@ describe('API environment', () => {
   });
 
   it('accepts explicit values and a list of origins', () => {
-    expect(parseEnvironment({
-      NODE_ENV: 'test',
-      HOST: '::1',
-      PORT: '3001',
-      LOG_LEVEL: 'debug',
-      CORS_ALLOWED_ORIGINS: 'https://example.com, http://127.0.0.1:4200',
-      REQUEST_BODY_LIMIT: '10kb',
-      RATE_LIMIT_WINDOW_MS: '5000',
-      RATE_LIMIT_MAX_REQUESTS: '10',
-    })).toEqual({
+    expect(
+      parseEnvironment({
+        NODE_ENV: 'test',
+        HOST: '::1',
+        PORT: '3001',
+        LOG_LEVEL: 'debug',
+        CORS_ALLOWED_ORIGINS: 'https://example.com, http://127.0.0.1:4200',
+        REQUEST_BODY_LIMIT: '10kb',
+        RATE_LIMIT_WINDOW_MS: '5000',
+        RATE_LIMIT_MAX_REQUESTS: '10',
+      }),
+    ).toEqual({
       NODE_ENV: 'test',
       HOST: '::1',
       PORT: 3001,
@@ -62,15 +64,17 @@ describe('API environment', () => {
     ['LOG_LEVEL', 'verbose'],
     ['NODE_ENV', 'preview'],
   ])('rejects invalid %s value %j', (name, value) => {
-    expect(() => parseEnvironment({ [name]: value }))
-      .toThrow(expect.objectContaining({ invalidVariables: [name] }));
+    expect(() => parseEnvironment({ [name]: value })).toThrow(
+      expect.objectContaining({ invalidVariables: [name] }),
+    );
   });
 
   it('reports variable names and omits invalid values', () => {
-    expect(() => parseEnvironment({ PORT: 'sensitive', LOG_LEVEL: 'sensitive' }))
-      .toThrow(expect.objectContaining({
+    expect(() => parseEnvironment({ PORT: 'sensitive', LOG_LEVEL: 'sensitive' })).toThrow(
+      expect.objectContaining({
         message: 'Invalid API configuration',
         invalidVariables: ['PORT', 'LOG_LEVEL'],
-      }));
+      }),
+    );
   });
 });

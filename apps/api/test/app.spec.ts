@@ -22,12 +22,14 @@ async function startTestApp(environment: NodeJS.ProcessEnv = {}, apiRouter?: Rou
     },
   });
   let ready = true;
-  const server = createServer(createApp({
-    config: parseEnvironment({ NODE_ENV: 'test', ...environment }),
-    logger: createLogger('info', destination),
-    isReady: () => ready,
-    apiRouter,
-  }));
+  const server = createServer(
+    createApp({
+      config: parseEnvironment({ NODE_ENV: 'test', ...environment }),
+      logger: createLogger('info', destination),
+      isReady: () => ready,
+      apiRouter,
+    }),
+  );
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   servers.push(server);
@@ -35,17 +37,25 @@ async function startTestApp(environment: NodeJS.ProcessEnv = {}, apiRouter?: Rou
   if (!address || typeof address === 'string') throw new Error('Expected an HTTP listener');
 
   return {
-    fetch: (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${address.port}${path}`, init),
-    setUnready: () => { ready = false; },
+    fetch: (path: string, init?: RequestInit) =>
+      fetch(`http://127.0.0.1:${address.port}${path}`, init),
+    setUnready: () => {
+      ready = false;
+    },
     logLines,
   };
 }
 
 afterEach(async () => {
-  await Promise.all(servers.splice(0).map((server) => new Promise<void>((resolve, reject) => {
-    server.close((error) => error ? reject(error) : resolve());
-    server.closeAllConnections();
-  })));
+  await Promise.all(
+    servers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+          server.closeAllConnections();
+        }),
+    ),
+  );
 });
 
 async function expectError(response: Response, status: number, code: string, message: string) {
@@ -75,7 +85,9 @@ describe('HTTP foundation', () => {
 
   it('uses Helmet headers and creates a fresh server-owned request ID for each request', async () => {
     const app = await startTestApp();
-    const first = await app.fetch('/health/live', { headers: { 'X-Request-Id': 'client-supplied' } });
+    const first = await app.fetch('/health/live', {
+      headers: { 'X-Request-Id': 'client-supplied' },
+    });
     const second = await app.fetch('/health/live');
     expect(first.headers.get('x-content-type-options')).toBe('nosniff');
     expect(first.headers.get('content-security-policy')).toBeTruthy();
@@ -124,38 +136,70 @@ describe('HTTP foundation', () => {
 
   it('returns sanitized errors for malformed, oversized and compressed JSON', async () => {
     const app = await startTestApp({ REQUEST_BODY_LIMIT: '32b' });
-    const send = (body: string, headers: Record<string, string> = {}) => app.fetch('/api/v1/scans', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...headers },
-      body,
-    });
+    const send = (body: string, headers: Record<string, string> = {}) =>
+      app.fetch('/api/v1/scans', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body,
+      });
     await expectError(await send('{"secret":'), 400, 'MALFORMED_JSON', 'Malformed JSON body');
-    await expectError(await send(JSON.stringify({ data: 'x'.repeat(50) })),
-      413, 'PAYLOAD_TOO_LARGE', 'Request body is too large');
-    await expectError(await send('{}', { 'Content-Encoding': 'gzip' }),
-      415, 'UNSUPPORTED_BODY_ENCODING', 'Unsupported body encoding');
+    await expectError(
+      await send(JSON.stringify({ data: 'x'.repeat(50) })),
+      413,
+      'PAYLOAD_TOO_LARGE',
+      'Request body is too large',
+    );
+    await expectError(
+      await send('{}', { 'Content-Encoding': 'gzip' }),
+      415,
+      'UNSUPPORTED_BODY_ENCODING',
+      'Unsupported body encoding',
+    );
+  });
+
+  it('keeps malformed request content out of operational logs', async () => {
+    const app = await startTestApp();
+    const response = await app.fetch('/api/v1/scans?token=fixture-query-marker', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"credential":"fixture-body-marker"',
+    });
+
+    await expectError(response, 400, 'MALFORMED_JSON', 'Malformed JSON body');
+    const logs = app.logLines.join('');
+    expect(logs).toContain('"statusCode":400');
+    expect(logs).not.toMatch(/fixture-(query|body)-marker/);
   });
 
   it('validates bodies, parameters and query inputs and exposes only parsed values', async () => {
     const router = Router();
-    router.post('/fixture/:id', validateRequest(z.object({
-      body: z.object({ name: z.string().trim().min(1) }),
-      params: z.object({ id: z.string().regex(/^\d+$/).transform(Number) }),
-      query: z.object({ mode: z.literal('preview') }),
-    })), (_request, response) => {
-      response.json(response.locals.validated);
-    });
+    router.post(
+      '/fixture/:id',
+      validateRequest(
+        z.object({
+          body: z.object({ name: z.string().trim().min(1) }),
+          params: z.object({ id: z.string().regex(/^\d+$/).transform(Number) }),
+          query: z.object({ mode: z.literal('preview') }),
+        }),
+      ),
+      (_request, response) => {
+        response.json(response.locals.validated);
+      },
+    );
     const app = await startTestApp({}, router);
-    const send = (path: string, body: object) => app.fetch(`/api/v1/fixture/${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    const send = (path: string, body: object) =>
+      app.fetch(`/api/v1/fixture/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
 
     const valid = await send('42?mode=preview&ignored=1', { name: ' example ', ignored: 1 });
     expect(valid.status).toBe(200);
     expect(await valid.json()).toEqual({
-      body: { name: 'example' }, params: { id: 42 }, query: { mode: 'preview' },
+      body: { name: 'example' },
+      params: { id: 42 },
+      query: { mode: 'preview' },
     });
     const invalid = await send('bad-id?mode=disallowed', { name: ' ' });
     await expectError(invalid, 400, 'VALIDATION_ERROR', 'Invalid request');
@@ -182,12 +226,19 @@ describe('HTTP foundation', () => {
     const requestId = response.headers.get('x-request-id');
     await expectError(response, 500, 'INTERNAL_ERROR', 'Internal server error');
     expect(app.logLines.join('')).not.toMatch(/sensitive-|\/tmp\/private-path/);
-    expect(app.logLines.map((line) => JSON.parse(line))).toEqual(expect.arrayContaining([
-      expect.objectContaining({ requestId, code: 'INTERNAL_ERROR', statusCode: 500 }),
-      expect.objectContaining({
-        requestId, req: { method: 'POST' }, res: { statusCode: 500 }, route: '/fixture/:id',
-        responseTime: expect.any(Number),
-      }),
-    ]));
+    const entries = app.logLines.map((line): unknown => JSON.parse(line));
+    const responseTime: unknown = expect.any(Number);
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ requestId, code: 'INTERNAL_ERROR', statusCode: 500 }),
+        expect.objectContaining({
+          requestId,
+          req: { method: 'POST' },
+          res: { statusCode: 500 },
+          route: '/fixture/:id',
+          responseTime,
+        }),
+      ]),
+    );
   });
 });

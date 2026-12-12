@@ -16,7 +16,12 @@ interface AppOptions {
   apiRouter?: Router;
 }
 
-export function createApp({ config, logger, isReady, apiRouter = express.Router() }: AppOptions): Express {
+export function createApp({
+  config,
+  logger,
+  isReady,
+  apiRouter = express.Router(),
+}: AppOptions): Express {
   const app = express();
   app.set('env', config.NODE_ENV);
   app.disable('x-powered-by');
@@ -25,21 +30,26 @@ export function createApp({ config, logger, isReady, apiRouter = express.Router(
   const allowedOrigins = new Set(config.CORS_ALLOWED_ORIGINS);
   app.use(requestLogger(logger));
   app.use(helmet());
-  app.use(cors({
-    origin: (origin, callback) => callback(null, origin !== undefined && allowedOrigins.has(origin)),
-    exposedHeaders: ['X-Request-Id'],
-  }));
+  app.use(
+    cors({
+      origin: (origin, callback) =>
+        callback(null, origin !== undefined && allowedOrigins.has(origin)),
+      exposedHeaders: ['X-Request-Id'],
+    }),
+  );
   app.use(createHealthRouter(isReady));
 
-  app.use(rateLimit({
-    windowMs: config.RATE_LIMIT_WINDOW_MS,
-    limit: config.RATE_LIMIT_MAX_REQUESTS,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    handler: (_request, _response, next) => {
-      next(new AppError(429, 'RATE_LIMIT_EXCEEDED', 'Too many requests'));
-    },
-  }));
+  app.use(
+    rateLimit({
+      windowMs: config.RATE_LIMIT_WINDOW_MS,
+      limit: config.RATE_LIMIT_MAX_REQUESTS,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      handler: (_request, _response, next) => {
+        next(new AppError(429, 'RATE_LIMIT_EXCEEDED', 'Too many requests'));
+      },
+    }),
+  );
   app.use(express.json({ limit: config.REQUEST_BODY_LIMIT, inflate: false }));
   app.use('/api/v1', apiRouter);
   app.use(notFound);

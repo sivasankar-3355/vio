@@ -15,6 +15,9 @@
         "tsConfig": "libs/finding-normalizer/tsconfig.lib.json",
         "outputPath": "dist/libs/finding-normalizer"
       }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p libs/finding-normalizer/tsconfig.lib.json"
     }
   }
 }

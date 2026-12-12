@@ -21,10 +21,12 @@
     "@types/express": "^5.0.6",
     "@types/node": "^22.20.8",
     "@typescript-eslint/utils": "^8.58.0",
+    "@vitest/coverage-v8": "4.1.12",
     "eslint": "^10.0.0",
     "eslint-config-prettier": "^10.0.0",
     "jsdom": "^27.1.0",
     "nx": "24.1.1",
+    "prettier": "3.8.1",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.58.0",
     "vitest": "4.1.12"
@@ -46,5 +48,16 @@
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",
     "zod": "^4.6.7"
+  },
+  "scripts": {
+    "lint": "nx run-many -t lint --parallel=2",
+    "format": "prettier --write \"**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs,json,html,scss,css,yml,yaml}\" README.md .prettierrc",
+    "format:check": "prettier --check \"**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs,json,html,scss,css,yml,yaml}\" README.md .prettierrc",
+    "typecheck": "nx run-many -t typecheck --parallel=2",
+    "test": "nx run-many -t test --parallel=1",
+    "test:coverage": "nx run-many -t test -c coverage --parallel=1 --skip-nx-cache",
+    "build": "nx run-many -t build --parallel=2",
+    "audit": "npm audit --audit-level=high",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
   }
 }

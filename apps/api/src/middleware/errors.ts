@@ -6,8 +6,14 @@ const requestErrors = new Map([
   ['entity.too.large', new AppError(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large')],
   ['request.aborted', new AppError(400, 'INVALID_BODY', 'Invalid request body')],
   ['request.size.invalid', new AppError(400, 'INVALID_BODY', 'Invalid request body')],
-  ['encoding.unsupported', new AppError(415, 'UNSUPPORTED_BODY_ENCODING', 'Unsupported body encoding')],
-  ['charset.unsupported', new AppError(415, 'UNSUPPORTED_BODY_ENCODING', 'Unsupported body encoding')],
+  [
+    'encoding.unsupported',
+    new AppError(415, 'UNSUPPORTED_BODY_ENCODING', 'Unsupported body encoding'),
+  ],
+  [
+    'charset.unsupported',
+    new AppError(415, 'UNSUPPORTED_BODY_ENCODING', 'Unsupported body encoding'),
+  ],
   ['route.decode.failed', new AppError(400, 'VALIDATION_ERROR', 'Invalid request')],
 ]);
 
@@ -26,9 +32,11 @@ export function handleError(
   const parserType = error instanceof Error && 'type' in error ? error.type : undefined;
   const routeDecodeError = error instanceof URIError && 'status' in error && error.status === 400;
   const requestErrorType = routeDecodeError ? 'route.decode.failed' : parserType;
-  const appError = error instanceof AppError
-    ? error
-    : (typeof requestErrorType === 'string' ? requestErrors.get(requestErrorType) : undefined) ?? internalError;
+  const appError =
+    error instanceof AppError
+      ? error
+      : ((typeof requestErrorType === 'string' ? requestErrors.get(requestErrorType) : undefined) ??
+        internalError);
 
   if (appError.status >= 500) {
     request.log.error({ code: appError.code, statusCode: appError.status }, 'Application error');

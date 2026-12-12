@@ -52,7 +52,8 @@ function start(): void {
   }
 
   server.once('error', (error: NodeJS.ErrnoException) => {
-    const code = error.code === 'EADDRINUSE' || error.code === 'EACCES' ? error.code : 'LISTEN_FAILED';
+    const code =
+      error.code === 'EADDRINUSE' || error.code === 'EACCES' ? error.code : 'LISTEN_FAILED';
     logger.fatal({ code }, 'Unable to start HTTP server');
     process.exitCode = 1;
   });

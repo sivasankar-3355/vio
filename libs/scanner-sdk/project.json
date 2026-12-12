@@ -15,6 +15,9 @@
         "tsConfig": "libs/scanner-sdk/tsconfig.lib.json",
         "outputPath": "dist/libs/scanner-sdk"
       }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p libs/scanner-sdk/tsconfig.lib.json"
     }
   }
 }

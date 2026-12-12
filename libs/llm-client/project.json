@@ -15,6 +15,9 @@
         "tsConfig": "libs/llm-client/tsconfig.lib.json",
         "outputPath": "dist/libs/llm-client"
       }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p libs/llm-client/tsconfig.lib.json"
     }
   }
 }

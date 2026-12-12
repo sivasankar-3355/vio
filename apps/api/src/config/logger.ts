@@ -8,19 +8,31 @@ export function createLogger(
   level: ApiConfig['LOG_LEVEL'],
   destination?: DestinationStream,
 ): Logger {
-  return pino({
-    level,
-    name: 'vio-api',
-    redact: [
-      'req.headers', 'req.body', 'req.query', 'req.url',
-      'res.headers', 'res.body', 'err.body', 'err.stack', 'err.message',
-    ],
-  }, destination);
+  return pino(
+    {
+      level,
+      name: 'vio-api',
+      redact: [
+        'req.headers',
+        'req.body',
+        'req.query',
+        'req.url',
+        'res.headers',
+        'res.body',
+        'err.body',
+        'err.stack',
+        'err.message',
+      ],
+    },
+    destination,
+  );
 }
 
 function withRoute(request: Request, fields: object): object {
-  const route: unknown = request.route?.path;
-  return { ...fields, route: typeof route === 'string' ? route : 'unmatched' };
+  const route: unknown = request.route;
+  const path =
+    typeof route === 'object' && route !== null && 'path' in route ? route.path : undefined;
+  return { ...fields, route: typeof path === 'string' ? path : 'unmatched' };
 }
 
 export function requestLogger(logger: Logger) {
@@ -39,9 +51,8 @@ export function requestLogger(logger: Logger) {
       res: (response: Response) => ({ statusCode: response.statusCode }),
       err: () => ({ type: 'RequestError' }),
     },
-    customLogLevel: (_request, response, error) => (
-      error || response.statusCode >= 500 ? 'error' : 'info'
-    ),
+    customLogLevel: (_request, response, error) =>
+      error || response.statusCode >= 500 ? 'error' : 'info',
     customSuccessObject: (request, _response, fields: object) => withRoute(request, fields),
     customErrorObject: (request, _response, _error, fields: object) => withRoute(request, fields),
   });

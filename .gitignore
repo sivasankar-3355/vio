@@ -12,3 +12,27 @@ coverage/
 .DS_Store
 
 .angular
+
+# Local credentials and key material
+.envrc
+.npmrc
+.netrc
+credentials.local.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa
+id_ed25519
+
+# Local build, test and runtime artifacts
+out-tsc/
+tmp/
+.temp/
+*.tmp
+*.swp
+*.pid
+.ollama/
+vio-ollama/
+Thumbs.db

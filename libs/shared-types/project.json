@@ -15,6 +15,9 @@
         "tsConfig": "libs/shared-types/tsconfig.lib.json",
         "outputPath": "dist/libs/shared-types"
       }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p libs/shared-types/tsconfig.lib.json"
     }
   }
 }

@@ -28,13 +28,18 @@
     "test": {
       "executor": "nx:run-commands",
       "cache": true,
+      "dependsOn": ["typecheck"],
       "options": {
-        "commands": [
-          "tsc --project apps/api/tsconfig.spec.json",
-          "vitest run --root apps/api"
-        ],
-        "parallel": false
+        "command": "vitest run --config apps/api/vitest.config.mts"
+      },
+      "configurations": {
+        "coverage": {
+          "command": "vitest run --config apps/api/vitest.config.mts --coverage"
+        }
       }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p apps/api/tsconfig.spec.json"
     }
   }
 }

@@ -1,6 +1,14 @@
-.form-panel { max-width: 48rem; }
-form { border-top: var(--line); padding: var(--space-4); }
-.field-help { margin-top: var(--space-2); font-size: .8125rem; }
+.form-panel {
+  max-width: 48rem;
+}
+form {
+  border-top: var(--line);
+  padding: var(--space-4);
+}
+.field-help {
+  margin-top: var(--space-2);
+  font-size: 0.8125rem;
+}
 .actions {
   display: flex;
   align-items: center;

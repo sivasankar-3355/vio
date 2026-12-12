@@ -14,14 +14,32 @@ import { Sidebar } from '../sidebar/sidebar';
 })
 export class AppShell {
   private readonly router = inject(Router);
-  private readonly routeData = toSignal(this.router.events.pipe(
-    filter((event) => event instanceof NavigationEnd),
-    map(() => this.router.routerState.snapshot.root.firstChild?.data),
-  ));
+  private readonly routeData = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map(() => this.router.routerState.snapshot.root.firstChild?.data),
+    ),
+  );
 
   protected readonly menuOpen = signal(false);
-  protected readonly section = computed((): Breadcrumb | undefined => this.routeData()?.['section']);
-  protected readonly detail = computed((): string | undefined => this.routeData()?.['detail']);
+  protected readonly section = computed((): Breadcrumb | undefined => {
+    const section: unknown = this.routeData()?.['section'];
+    if (
+      typeof section === 'object' &&
+      section !== null &&
+      'label' in section &&
+      typeof section.label === 'string' &&
+      'path' in section &&
+      typeof section.path === 'string'
+    ) {
+      return { label: section.label, path: section.path };
+    }
+    return undefined;
+  });
+  protected readonly detail = computed(() => {
+    const detail: unknown = this.routeData()?.['detail'];
+    return typeof detail === 'string' ? detail : undefined;
+  });
   protected readonly trail = computed((): readonly Breadcrumb[] => {
     const section = this.section();
     const detail = this.detail();

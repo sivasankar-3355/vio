@@ -33,7 +33,14 @@ header {
   font-size: 0.75rem;
 }
 @media (max-width: tokens.$mobile) {
-  header { padding-inline: var(--space-4); }
-  .menu { display: inline-flex; }
-  .workspace { text-align: center; line-height: 1.15; }
+  header {
+    padding-inline: var(--space-4);
+  }
+  .menu {
+    display: inline-flex;
+  }
+  .workspace {
+    text-align: center;
+    line-height: 1.15;
+  }
 }

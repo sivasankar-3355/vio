@@ -14,8 +14,14 @@
   font-weight: 600;
   cursor: pointer;
 }
-.button:hover { background: var(--violet-active); }
-.field-label { display: block; font-weight: 600; margin-bottom: var(--space-2); }
+.button:hover {
+  background: var(--violet-active);
+}
+.field-label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+}
 .text-input {
   display: block;
   width: 100%;
@@ -26,6 +32,13 @@
   background: var(--panel);
   color: var(--text);
 }
-.text-input::placeholder { color: var(--text-muted); }
-.text-input[aria-invalid='true'] { border-color: var(--error); }
-.field-message { margin-top: var(--space-2); color: var(--error); }
+.text-input::placeholder {
+  color: var(--text-muted);
+}
+.text-input[aria-invalid='true'] {
+  border-color: var(--error);
+}
+.field-message {
+  margin-top: var(--space-2);
+  color: var(--error);
+}

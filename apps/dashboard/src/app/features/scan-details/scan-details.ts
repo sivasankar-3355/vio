@@ -13,7 +13,7 @@ import { Panel } from '../../shared/components/panel';
   styleUrl: './scan-details.scss',
 })
 export class ScanDetails {
-  protected readonly scanId = toSignal(inject(ActivatedRoute).paramMap.pipe(
-    map((params) => params.get('scanId')),
-  ));
+  protected readonly scanId = toSignal(
+    inject(ActivatedRoute).paramMap.pipe(map((params) => params.get('scanId'))),
+  );
 }

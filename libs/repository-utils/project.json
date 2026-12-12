@@ -15,6 +15,9 @@
         "tsConfig": "libs/repository-utils/tsconfig.lib.json",
         "outputPath": "dist/libs/repository-utils"
       }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p libs/repository-utils/tsconfig.lib.json"
     }
   }
 }

@@ -2,12 +2,11 @@ import type { RequestHandler } from 'express';
 import type { z } from 'zod';
 import { AppError } from '../errors/app-error';
 
-export function validateRequest<Schema extends z.ZodType>(
-  schema: Schema,
-): RequestHandler {
+export function validateRequest<Schema extends z.ZodType>(schema: Schema): RequestHandler {
   return (request, response, next) => {
+    const body: unknown = request.body;
     const result = schema.safeParse({
-      body: request.body,
+      body,
       params: request.params,
       query: request.query,
     });

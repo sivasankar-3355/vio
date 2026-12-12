@@ -15,6 +15,9 @@
         "tsConfig": "libs/observability/tsconfig.lib.json",
         "outputPath": "dist/libs/observability"
       }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p libs/observability/tsconfig.lib.json"
     }
   }
 }

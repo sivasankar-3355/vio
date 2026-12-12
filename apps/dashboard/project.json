@@ -4,16 +4,11 @@
   "projectType": "application",
   "prefix": "vio",
   "sourceRoot": "apps/dashboard/src",
-  "tags": [
-    "type:frontend",
-    "scope:dashboard"
-  ],
+  "tags": ["type:frontend", "scope:dashboard"],
   "targets": {
     "build": {
       "executor": "@angular/build:application",
-      "outputs": [
-        "{options.outputPath}"
-      ],
+      "outputs": ["{options.outputPath}"],
       "defaultConfiguration": "production",
       "options": {
         "outputPath": "dist/apps/dashboard",
@@ -26,9 +21,7 @@
             "input": "apps/dashboard/public"
           }
         ],
-        "styles": [
-          "apps/dashboard/src/styles.scss"
-        ],
+        "styles": ["apps/dashboard/src/styles.scss"],
         "index": "apps/dashboard/src/index.html"
       },
       "configurations": {
@@ -74,7 +67,16 @@
       "executor": "@angular/build:unit-test",
       "options": {
         "watch": false
+      },
+      "configurations": {
+        "coverage": {
+          "coverage": true,
+          "coverageReporters": ["text", "html", "lcov"]
+        }
       }
+    },
+    "typecheck": {
+      "command": "ngc --noEmit -p apps/dashboard/tsconfig.spec.json"
     }
   }
 }

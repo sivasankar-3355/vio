@@ -15,6 +15,9 @@
         "tsConfig": "libs/queue/tsconfig.lib.json",
         "outputPath": "dist/libs/queue"
       }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p libs/queue/tsconfig.lib.json"
     }
   }
 }

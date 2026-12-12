@@ -11,17 +11,21 @@ import { Component, input } from '@angular/core';
       <ng-content />
     </header>
   `,
-  styles: [`
-    .page-heading {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: var(--space-3);
-      margin-bottom: var(--space-6);
-    }
-    p { margin-top: var(--space-1); }
-  `],
+  styles: [
+    `
+      .page-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+        margin-bottom: var(--space-6);
+      }
+      p {
+        margin-top: var(--space-1);
+      }
+    `,
+  ],
 })
 export class PageHeader {
   readonly title = input.required<string>();

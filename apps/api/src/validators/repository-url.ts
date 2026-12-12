@@ -8,9 +8,31 @@ const repositoryPattern =
   /^https:\/\/github\.com(?::443)?\/([a-z0-9]+(?:-[a-z0-9]+)*)\/([a-z0-9._-]+)\/?$/i;
 
 const reservedOwners = new Set([
-  'about', 'apps', 'collections', 'contact', 'enterprise', 'events', 'explore', 'features',
-  'issues', 'login', 'marketplace', 'new', 'notifications', 'organizations', 'orgs', 'pricing',
-  'pulls', 'search', 'security', 'settings', 'site', 'sponsors', 'topics', 'trending', 'users',
+  'about',
+  'apps',
+  'collections',
+  'contact',
+  'enterprise',
+  'events',
+  'explore',
+  'features',
+  'issues',
+  'login',
+  'marketplace',
+  'new',
+  'notifications',
+  'organizations',
+  'orgs',
+  'pricing',
+  'pulls',
+  'search',
+  'security',
+  'settings',
+  'site',
+  'sponsors',
+  'topics',
+  'trending',
+  'users',
 ]);
 
 export function parseGitHubRepositoryUrl(input: unknown): GitHubRepository | null {
@@ -22,16 +44,30 @@ export function parseGitHubRepositoryUrl(input: unknown): GitHubRepository | nul
 
   const [, owner, segment] = match;
   const repository = segment.replace(/\.git$/i, '');
-  if (owner.length > 39 || reservedOwners.has(owner.toLowerCase()) || repository.length > 100
-      || repository === '' || repository === '.' || repository === '..'
-      || repository.toLowerCase().endsWith('.git')) {
+  if (
+    owner.length > 39 ||
+    reservedOwners.has(owner.toLowerCase()) ||
+    repository.length > 100 ||
+    repository === '' ||
+    repository === '.' ||
+    repository === '..' ||
+    repository.toLowerCase().endsWith('.git')
+  ) {
     return null;
   }
 
   const url = URL.parse(input);
-  if (!url || url.protocol !== 'https:' || url.hostname !== 'github.com' || url.port
-      || url.username || url.password || url.search || url.hash
-      || (url.pathname !== `/${owner}/${segment}` && url.pathname !== `/${owner}/${segment}/`)) {
+  if (
+    !url ||
+    url.protocol !== 'https:' ||
+    url.hostname !== 'github.com' ||
+    url.port ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    (url.pathname !== `/${owner}/${segment}` && url.pathname !== `/${owner}/${segment}/`)
+  ) {
     return null;
   }
 

@@ -1,19 +1,36 @@
-<vio-page-header title="New Scan" description="Enter a public GitHub repository URL for assessment." />
+<vio-page-header
+  title="New Scan"
+  description="Enter a public GitHub repository URL for assessment."
+/>
 
 <div class="form-panel">
   <vio-panel title="Repository" icon="repository">
     <form novalidate (submit)="$event.preventDefault(); submit(repositoryInput)">
       <label class="field-label" for="repository-url">Public GitHub repository URL</label>
-      <input id="repository-url" class="text-input" type="url" inputmode="url" required
+      <input
+        id="repository-url"
+        class="text-input"
+        type="url"
+        inputmode="url"
+        required
         #repositoryInput
-        spellcheck="false" autocapitalize="none" autocomplete="off"
+        spellcheck="false"
+        autocapitalize="none"
+        autocomplete="off"
         placeholder="https://github.com/owner/repository"
         [formControl]="repository"
         [attr.aria-invalid]="repository.touched && repository.invalid"
-        [attr.aria-describedby]="repository.touched && repository.invalid ? 'repository-help repository-error' : 'repository-help'"
-        (input)="validSubmission.set(false)" />
-      <p id="repository-help" class="muted field-help">Use an HTTPS URL in the format
-        <code>https://github.com/owner/repository</code>. Public repositories only.</p>
+        [attr.aria-describedby]="
+          repository.touched && repository.invalid
+            ? 'repository-help repository-error'
+            : 'repository-help'
+        "
+        (input)="validSubmission.set(false)"
+      />
+      <p id="repository-help" class="muted field-help">
+        Use an HTTPS URL in the format <code>https://github.com/owner/repository</code>. Public
+        repositories only.
+      </p>
       @if (repository.touched && repository.invalid) {
         <p class="field-message" id="repository-error" role="alert">
           @if (repository.hasError('required')) {
@@ -27,8 +44,11 @@
       <div class="actions">
         <button type="submit" class="button"><vio-icon name="plus" /> Start Scan</button>
         <p class="muted" role="status">
-          @if (validSubmission()) { URL format accepted. Scan execution is pending API integration. }
-          @else { Scan execution is pending API integration. }
+          @if (validSubmission()) {
+            URL format accepted. Scan execution is pending API integration.
+          } @else {
+            Scan execution is pending API integration.
+          }
         </p>
       </div>
     </form>

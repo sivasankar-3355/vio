@@ -1,5 +1,7 @@
-<vio-page-header title="Security Overview"
-  description="Track repository assessments, findings, and scanner coverage.">
+<vio-page-header
+  title="Security Overview"
+  description="Track repository assessments, findings, and scanner coverage."
+>
   <a class="button" routerLink="/scans/new"><vio-icon name="plus" /> New Scan</a>
 </vio-page-header>
 
@@ -12,29 +14,48 @@
 
 <div class="overview-grid">
   <vio-panel title="Findings over time" icon="trend">
-    <vio-empty-state icon="trend" title="No trend data available"
-      description="Findings over time will appear after assessments are recorded." />
+    <vio-empty-state
+      icon="trend"
+      title="No trend data available"
+      description="Findings over time will appear after assessments are recorded."
+    />
   </vio-panel>
   <vio-panel title="Severity distribution" icon="distribution">
-    <vio-empty-state icon="distribution" title="No severity data available"
-      description="Severity breakdowns will appear when findings are available." />
+    <vio-empty-state
+      icon="distribution"
+      title="No severity data available"
+      description="Severity breakdowns will appear when findings are available."
+    />
   </vio-panel>
   <vio-panel title="Recent assessments" icon="history">
-    <a panel-action class="history-link" routerLink="/scans">View history <vio-icon name="arrow" /></a>
+    <a panel-action class="history-link" routerLink="/scans"
+      >View history <vio-icon name="arrow"
+    /></a>
     <div class="table-scroll" tabindex="0" role="region" aria-label="Recent assessments table">
       <table class="data-table" aria-describedby="recent-assessments-empty">
-        <thead><tr>
-          <th scope="col">Repository</th><th scope="col">Status</th>
-          <th scope="col">Findings</th><th scope="col">Started at</th>
-        </tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">Repository</th>
+            <th scope="col">Status</th>
+            <th scope="col">Findings</th>
+            <th scope="col">Started at</th>
+          </tr>
+        </thead>
         <tbody></tbody>
       </table>
     </div>
-    <vio-empty-state id="recent-assessments-empty" icon="history" title="No assessments yet"
-      description="Assessment history will appear here after scan execution is available." />
+    <vio-empty-state
+      id="recent-assessments-empty"
+      icon="history"
+      title="No assessments yet"
+      description="Assessment history will appear here after scan execution is available."
+    />
   </vio-panel>
   <vio-panel title="Scanner coverage" icon="coverage">
-    <vio-empty-state icon="coverage" title="No coverage data available"
-      description="Coverage will show which scanners ran and where coverage was limited." />
+    <vio-empty-state
+      icon="coverage"
+      title="No coverage data available"
+      description="Coverage will show which scanners ran and where coverage was limited."
+    />
   </vio-panel>
 </div>

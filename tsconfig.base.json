@@ -7,33 +7,17 @@
     "forceConsistentCasingInFileNames": true,
     "baseUrl": ".",
     "paths": {
-      "@vio/shared-types": [
-        "libs/shared-types/src/index.ts"
-      ],
-      "@vio/database": [
-        "libs/database/src/index.ts"
-      ],
-      "@vio/queue": [
-        "libs/queue/src/index.ts"
-      ],
-      "@vio/llm-client": [
-        "libs/llm-client/src/index.ts"
-      ],
-      "@vio/scanner-sdk": [
-        "libs/scanner-sdk/src/index.ts"
-      ],
-      "@vio/repository-utils": [
-        "libs/repository-utils/src/index.ts"
-      ],
-      "@vio/finding-normalizer": [
-        "libs/finding-normalizer/src/index.ts"
-      ],
-      "@vio/risk-engine": [
-        "libs/risk-engine/src/index.ts"
-      ],
-      "@vio/observability": [
-        "libs/observability/src/index.ts"
-      ]
-    }
+      "@vio/shared-types": ["libs/shared-types/src/index.ts"],
+      "@vio/database": ["libs/database/src/index.ts"],
+      "@vio/queue": ["libs/queue/src/index.ts"],
+      "@vio/llm-client": ["libs/llm-client/src/index.ts"],
+      "@vio/scanner-sdk": ["libs/scanner-sdk/src/index.ts"],
+      "@vio/repository-utils": ["libs/repository-utils/src/index.ts"],
+      "@vio/finding-normalizer": ["libs/finding-normalizer/src/index.ts"],
+      "@vio/risk-engine": ["libs/risk-engine/src/index.ts"],
+      "@vio/observability": ["libs/observability/src/index.ts"]
+    },
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true
   }
 }

@@ -1,12 +1,42 @@
-body { font: 400 0.875rem / 1.5 var(--font-sans); }
-h1, h2, p, dl, dd { margin: 0; }
-h1 { font-size: 1.625rem; line-height: 1.25; font-weight: 650; letter-spacing: -0.035em; }
-h2 { font-size: 0.875rem; line-height: 1.4; font-weight: 650; }
-main:focus-visible { outline: none; }
-main:focus-visible h1 { outline: var(--focus); outline-offset: 3px; width: fit-content; }
-small { font-size: 0.8125rem; }
-code { font-family: var(--font-mono); overflow-wrap: anywhere; }
-.muted { color: var(--text-muted); }
+body {
+  font: 400 0.875rem / 1.5 var(--font-sans);
+}
+h1,
+h2,
+p,
+dl,
+dd {
+  margin: 0;
+}
+h1 {
+  font-size: 1.625rem;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+h2 {
+  font-size: 0.875rem;
+  line-height: 1.4;
+  font-weight: 650;
+}
+main:focus-visible {
+  outline: none;
+}
+main:focus-visible h1 {
+  outline: var(--focus);
+  outline-offset: 3px;
+  width: fit-content;
+}
+small {
+  font-size: 0.8125rem;
+}
+code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.muted {
+  color: var(--text-muted);
+}
 .sr-only {
   position: absolute;
   width: 1px;

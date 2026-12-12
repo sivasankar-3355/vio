@@ -10,8 +10,11 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 1.4 | Complete | Standalone Angular dashboard with a violet and white theme |
 | 1.5 | Complete | Express API Gateway foundation with health probes and local HTTP security controls |
 | 1.6 | Complete | Nine Nx libraries, shared contracts, and enforced dependency boundaries |
-| 1.7 | Next | Linting, testing, and environment configuration |
-| 2–17 | Pending | Database and scan lifecycle through end-to-end security testing and threat model validation |
+| 1.7 | Complete | Workspace quality checks, environment conventions, and local CI workflow |
+| 2 | Next | Database and Data Models |
+| 3–17 | Pending | Scan lifecycle through end-to-end security testing and threat model validation |
+
+Module 1 is complete. Module 2, Database and Data Models, is next and has not started.
 
 ## Architecture v1.0 amendment
 
@@ -50,6 +53,38 @@ Finding Processing owns artifact handling and result processing. The Worker Disp
 - ESLint enforces the documented scope allowlist, public entry points, and acyclic project dependencies. Frontend and worker restrictions include transitive internal dependencies. Finding Normalizer and Risk Engine are reserved for Finding Processing. These are development-time controls. Future applications and workers must use the documented tags when registered. See the [component dependency rules](docs/README.md#planned-dependency-restrictions).
 - Verified uncached builds and lint for all 11 projects, all 82 API tests and 36 dashboard tests, and 28 temporary boundary lint checks. Verified alias resolution, compilation of API imports against built declarations, the absence of backend-only dependencies from the dashboard project graph, and side-effect-free imports of all nine built libraries. The API regression tests required a loopback-enabled run. The type-only and empty entry points have no dedicated runtime test targets.
 
+## Workspace quality foundation
+
+- The strict TypeScript base now requires explicit return paths and switch case termination. Nx type-checks both apps, their tests, and all nine libraries. The dashboard uses the Angular compiler and retains strict template checking.
+- Root ESLint adds typed checks for unsafe operations and promise handling, unused variables, unreachable code, and dynamic evaluation. It retains Angular template accessibility rules and the Module 1.6 Nx tags and dependency constraints. The current project graph is acyclic and the dashboard's only project dependency is Shared Types. Twelve in-memory import fixtures exercised registered projects. Two synthetic graph edges verified transitive rejection and cycle detection. Worker and Finding Processing rules apply when those projects are registered with their documented tags.
+- Added Prettier 3.8.1 and the Vitest V8 coverage provider matching Vitest 4.1.12. Existing dependency versions and test runners were retained. Root npm scripts provide local formatting, lint, type checks, testing, coverage, builds, and audit. EditorConfig and Prettier apply consistent formatting to code and configuration.
+- Documented service-owned startup validation, local example files, and safe diagnostics. The API's Zod validation and example values retain their existing behavior. Ignore rules cover local environment overrides, key material, and build and runtime files. A filename and common credential-pattern review found no likely credentials in the tracked working tree. It did not inspect Git history or guarantee detection of all secret formats.
+- Prepared a local GitHub Actions workflow for pull requests and pushes to `main`. It uses read-only permissions, SHA-pinned actions, a locked install with lifecycle scripts disabled, and an audit gate for high and critical findings. The workflow passed local actionlint validation. Remote execution is pending.
+
+### Validation and coverage
+
+- A clean `npm ci --ignore-scripts --no-audit` reproduced the lockfile on Node.js 22.20.0 and npm 10.9.3. Formatting passed. Uncached lint, type checks, and builds passed for all 11 Nx projects.
+- Vitest passed all 121 tests (83 API and 38 dashboard). New regressions cover redaction of malformed request data, repository form validation, and markup-like assessment identifiers rendered as text. The built API also passed loopback health probes and graceful SIGTERM shutdown.
+- Coverage reports are generated under `coverage/api` and `coverage/dashboard` in HTML and LCOV formats. API coverage includes the process entry point, which the Vitest suite does not execute. Dashboard coverage reflects modules and templates loaded by the Angular test builder. No coverage thresholds apply.
+
+| Suite | Statements | Branches | Functions | Lines |
+| --- | --- | --- | --- | --- |
+| API | 64.23% | 79.12% | 76.92% | 65.62% |
+| Dashboard | 98.67% | 98.28% | 95.23% | 99.26% |
+
+### Dependency audit baseline
+
+The full npm audit reported 12 affected development package entries (8 low, 4 moderate, zero high or critical). The production-only audit reported zero findings. The npm audit threshold passed.
+
+| Packages | Severity and dependency status | Remediation and impact |
+| --- | --- | --- |
+| `css-what`, `css-select`, `beasties` | Moderate, transitive development | Track a patched `css-what` through the build dependency chain. The currently installed parent ranges do not select a fixed version. |
+| `@angular/build` | Moderate, direct development | npm proposes downgrading to 18.2.21. That would move the builder off the Angular 21 toolchain and requires compatibility review. |
+| `minimatch`, `@nx/devkit`, `@nx/workspace` | Low, transitive development | Track an Nx release that pins a patched `minimatch`. The current Nx and Devkit pins are affected. |
+| `nx`, `@nx/angular`, `@nx/eslint`, `@nx/eslint-plugin`, `@nx/js` | Low, direct development | npm proposes downgrading to 24.0.6. The Nx packages would need to move together and be retested with Angular, ESLint, and the project graph. |
+
+The underlying advisories are [GHSA-4x64-245j-54h4](https://github.com/advisories/GHSA-4x64-245j-54h4), [GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942), [GHSA-9j36-46c5-8qff](https://github.com/advisories/GHSA-9j36-46c5-8qff), and [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w). No forced fixes or dependency downgrades were applied.
+
 ## Architectural decisions
 
 - Assess public GitHub repositories in a trusted local deployment. Use deterministic checkout and discovery before model-assisted planning.
@@ -68,7 +103,7 @@ Finding Processing owns artifact handling and result processing. The Worker Disp
 ## Known issues and limitations
 
 - Nx discovers the Angular dashboard, Express API Gateway, and nine shared libraries. The remaining application and worker placeholders contain documentation only. Platform infrastructure and its runtime security controls are planned.
-- After Module 1.5, npm continued to report eight low and four moderate development dependency advisories. `npm audit --omit=dev` reported zero production dependency advisories.
+- Development advisories remain open. See the [audit baseline](#dependency-audit-baseline).
 - A future publicly exposed deployment requires access and abuse controls beyond the trusted-local design.
 
 Architecture v1.0 documents intended controls. Runtime enforcement, identity issuance, GridFS integration, queue consumers, and scanner coverage remain pending.

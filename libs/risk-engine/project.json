@@ -15,6 +15,9 @@
         "tsConfig": "libs/risk-engine/tsconfig.lib.json",
         "outputPath": "dist/libs/risk-engine"
       }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p libs/risk-engine/tsconfig.lib.json"
     }
   }
 }
