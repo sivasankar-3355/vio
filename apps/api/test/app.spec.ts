@@ -134,6 +134,12 @@ describe('HTTP foundation', () => {
   it('returns a safe 404 for unsupported routes', async () => {
     const app = await startTestApp();
     await expectError(await app.fetch('/api/v1/scans'), 404, 'NOT_FOUND', 'Route not found');
+    const submission = await app.fetch('/api/v1/scans', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repositoryUrl: 'https://github.com/example/project' }),
+    });
+    await expectError(submission, 404, 'NOT_FOUND', 'Route not found');
   });
 
   it('returns sanitized errors for malformed, oversized and compressed JSON', async () => {

@@ -12,19 +12,28 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 1.6 | Complete | Nine Nx libraries, shared contracts, and enforced dependency boundaries |
 | 1.7 | Complete | Workspace quality checks, environment conventions, and local CI workflow |
 | 2.1 | Complete | Authenticated local MongoDB, reusable database library, and API Gateway lifecycle integration |
-| 2.2 | Next | Scan Records and Authoritative Scan Scope |
+| 2.2 | Complete | Internal scan records, authoritative scope, lifecycle validation, and collection permissions |
+| 2.3 | Next | Pending |
 | 3–17 | Pending | Scan lifecycle through end-to-end security testing and threat model validation |
 
-Module 1 and Module 2.1 are complete. Module 2.2, Scan Records and Authoritative Scan Scope, is next and has not started.
+Module 1 and Modules 2.1–2.2 are complete. Module 2.3 is next and has not started.
+
+## Scan records and authoritative scope
+
+- The API Gateway creates internal scan records with server-generated UUID v4 IDs, a validated canonical GitHub repository, and fixed scope derived from the eight worker identifiers. The strict creation schema rejects caller-supplied scope and lifecycle fields. Repository visibility and scanner applicability are checked in later modules.
+- The lifecycle follows Architecture v1.0's eight states, including Accepted, Initializing, and Cancelling. MongoDB conditional writes match the expected status, update only lifecycle fields, and preserve timestamps on retries. No scan HTTP endpoints, execution logic, or snapshot binding were enabled.
+- The local administrator provisions `vio.scans`, its built-in unique `_id_` index, and `vio_api_scans` for the existing API identity. That role grants only find, insert, and update on this collection. Field-level scope immutability is enforced by the application and Mongoose, with runtime authorization still deferred.
+- Workspace verification passed formatting, lint, strict type checks, 167 ordinary tests, and all builds. Five opt-in tests passed against local MongoDB, including the incompatible-transition race, timestamp preservation, persistence, uniqueness, and collection and administrative access denials. Provisioning ran twice successfully against the same volume. The npm audit gate passed with the existing eight low and four moderate development entries.
+- See the [API scan documentation](apps/api/README.md#internal-scan-records) and [MongoDB provisioning guide](infrastructure/docker/mongodb/README.md#scan-collection-provisioning).
 
 ## MongoDB foundation
 
 - Docker Desktop 28.4.0 and Compose 2.39.4 ran the official `mongo:8.0.32` image as native Linux ARM64 on Apple Silicon. The container runs MongoDB under the image's database account with authentication and host publication limited to `127.0.0.1:27017`. It uses a named data volume, no auto-restart, a 1 GiB memory limit, one CPU and a 0.25 GiB WiredTiger cache. Live health-test samples were 101.5–121.1 MiB and 0.52–0.88% CPU. These were light-load snapshots.
-- The initialization administrator has the `root` role in `admin`. The separate API user in `vio` has no collection or administration roles. Credential files are Git-ignored and mode 0600. Live checks rejected unauthenticated protected operations, bad credentials, API collection reads and API administrative requests. Authorized test data survived restart and recreation on the same volume. The temporary collection and user were removed.
+- The initialization administrator has the `root` role in `admin`. Module 2.1 created a separate API user in `vio` without roles. Module 2.2 adds the collection-limited role above. Credential files are Git-ignored and mode 0600. Live checks rejected unauthenticated protected operations, bad credentials, API collection reads and API administrative requests. Authorized test data survived restart and recreation on the same volume. The temporary collection and user were removed.
 - Added Mongoose 9.13.4 to the existing `@vio/database` library. Zod validates credentials and pool and timeout settings. Each connection has an explicit lifecycle, a bounded shared readiness probe and idempotent disposal. Automatic collection creation, indexes and buffering are disabled by default. Lifecycle diagnostics omit raw driver errors and URIs.
 - API startup waits for MongoDB and fails safely if the connection is unavailable. Live readiness returned 200, then 503 during an outage, then 200 after recovery. Liveness remained 200 and shutdown drained HTTP before closing MongoDB. Generated passwords were absent from inspected operational logs.
 - Uncached workspace formatting, lint, strict type checks, builds and 142 tests passed (87 API, 17 database, 38 dashboard). The npm audit gate passed with 12 existing development advisories and zero production advisories. The Nx graph gained the API-to-database dependency. Nx rejected a temporary frontend database import, and the existing worker restriction was verified in configuration.
-- Collection-specific permissions, schemas, GridFS, TLS and production deployment hardening are deferred. See the [local MongoDB guide](infrastructure/docker/mongodb/README.md) for commands and the separate live verification.
+- GridFS, TLS and production deployment hardening remain deferred. See the [local MongoDB guide](infrastructure/docker/mongodb/README.md) for commands and the separate live verification.
 
 ## Architecture v1.0 amendment
 

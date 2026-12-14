@@ -1,8 +1,4 @@
-export interface GitHubRepository {
-  canonicalUrl: string;
-  owner: string;
-  repository: string;
-}
+import type { RepositoryIdentity } from '@vio/shared-types';
 
 const repositoryPattern =
   /^https:\/\/github\.com(?::443)?\/([a-z0-9]+(?:-[a-z0-9]+)*)\/([a-z0-9._-]+)\/?$/i;
@@ -35,7 +31,7 @@ const reservedOwners = new Set([
   'users',
 ]);
 
-export function parseGitHubRepositoryUrl(input: unknown): GitHubRepository | null {
+export function parseGitHubRepositoryUrl(input: unknown): RepositoryIdentity | null {
   if (typeof input !== 'string' || input.length > 200) return null;
 
   // Check the original string before the URL parser can normalize traversal, ports, or whitespace.

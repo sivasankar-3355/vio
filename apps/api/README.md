@@ -21,8 +21,9 @@ apps/api/
 │   ├── errors/             # Application error contract
 │   ├── middleware/         # Request validation and error responses
 │   ├── routes/             # Health routing
+│   ├── scans/              # Internal scan policy, persistence and creation
 │   └── validators/         # GitHub repository URL parsing
-└── test/                   # Local HTTP, configuration, and URL tests
+└── test/                   # Offline tests and opt-in MongoDB integration tests
 ```
 
 ## Development
@@ -54,7 +55,7 @@ MongoDB configuration is required at startup. Follow the local MongoDB guide to 
 | `RATE_LIMIT_WINDOW_MS` | `60000` | Positive integer up to the Node timer limit of 2147483647 |
 | `RATE_LIMIT_MAX_REQUESTS` | `120` | Positive safe integer per client IP and window |
 
-`MONGODB_URI` has no fallback. The API user authenticates against `vio` and has no collection roles. The [database configuration reference](../../libs/database/README.md) lists the optional pool and timeout settings. The listener starts after the connection and initial ping succeed.
+`MONGODB_URI` has no fallback. The API user authenticates against `vio`. The local provisioning command assigns `vio_api_scans`, limited to `find`, `insert`, and `update` on `vio.scans`. The [database configuration reference](../../libs/database/README.md) lists the optional pool and timeout settings. The listener starts after the connection and initial ping succeed.
 
 The CORS default matches the dashboard's documented development URL. Add the exact origin to the list if you use another dashboard port or hostname. The deployment module will configure an appropriate container bind address for Kubernetes.
 
@@ -83,8 +84,45 @@ Health responses disable caching. Readiness returns only the health status when 
 
 The validator rejects credentials, non-default and ambiguous port spellings, alternate hosts, additional path segments, queries, fragments, encoded paths, traversal, and malformed input. It performs no network access, DNS resolution, or Git commands. Format validation leaves repository existence and visibility unverified. Checkout must still enforce SSRF protection, safe redirect handling, and safe Git execution.
 
+## Internal scan records
+
+Use `createScanService(repository).create({ repositoryUrl })` within the API Gateway. A strict schema rejects extra fields. The service validates and canonicalizes the URL, derives the fixed scope, and generates a lowercase UUID v4 with Node's `randomUUID()`. The repository validates lookup IDs, initial scope, and transition input again before executing explicit queries.
+
+| Field in `vio.scans` | Meaning |
+| --- | --- |
+| `_id` | Server-generated UUID, returned internally as `scanId`. MongoDB's unique `_id_` index enforces uniqueness. |
+| `repository` | `canonicalUrl`, `owner`, and `repository` from the validated URL. |
+| `allowedActions` | Maximum scope for that repository. See the [shared action identifiers](../../libs/shared-types/README.md#scan-contracts). |
+| `status` | Lifecycle state, initially `ACCEPTED`. |
+| `createdAt`, `updatedAt` | Required timestamps, initially the same. |
+| `startedAt`, `completedAt` | Initially absent. Set on entry to `INITIALIZING` or a terminal state, respectively. |
+| `snapshot` | Initially absent. Future paired reference with `commitSha` and opaque `artifactId`. |
+
+Scope expresses the maximum permitted operations for the repository. Later planning determines applicability, including running Terraform checks only when Terraform files are present. Scope construction is deterministic and makes no network or model calls. Knowing a scan ID grants no authorization.
+
+| State | Meaning | Next states |
+| --- | --- | --- |
+| `ACCEPTED` | Scan record and scope established | `INITIALIZING`, `FAILED`, `CANCELLED` |
+| `INITIALIZING` | Checkout, snapshot binding, and discovery underway | `RUNNING`, `CANCELLING`, `FAILED` |
+| `RUNNING` | Plan validation, checks, results, or remediation underway | `COMPLETED`, `PARTIALLY_COMPLETED`, `FAILED`, `CANCELLING` |
+| `CANCELLING` | Stop scheduling and reconcile outstanding work | `CANCELLED`, `FAILED` |
+| `CANCELLED` | Stopped at user or operator request | Terminal |
+| `COMPLETED` | All applicable planned checks and required steps succeeded | Terminal |
+| `PARTIALLY_COMPLETED` | Usable results with explicit coverage gaps | Terminal |
+| `FAILED` | Mandatory initialization failed or no usable assessment results | Terminal |
+
+The repository uses a single conditional MongoDB update matching `_id` and the expected status. Its allowlist covers status and lifecycle timestamps only. If the update misses and the stored state equals the requested target, the retry returns the stored record without writing. If another state won, it returns `SCAN_STATE_CONFLICT`. A request with identical expected and target status just checks the current state. The check describes current state and does not attest to who performed a transition. See [MongoDB single-document atomicity](https://www.mongodb.com/docs/manual/core/write-operations-atomicity/).
+
+The repository exposes insertion, lookup by ID, and a typed lifecycle operation. The Mongoose schema also marks scan ID, repository fields, actions, and creation time immutable. A service using raw database access with the API's credentials could bypass these application safeguards. Collection permissions do not constrain which fields an authorized writer updates. Lifecycle validity is separate from authorization and future execution checks for completion, partial completion, and cancellation.
+
+Future snapshot binding must verify the scan, authorized repository, checkout execution, and validated artifact metadata. It will bind commit and artifact together with an atomic predicate that requires the snapshot to be absent. This module provides the reference shape only. GridFS and the binding operation are deferred.
+
+Errors use the existing sanitized application contract. Invalid input has separate `INVALID_SCAN_INPUT`, `INVALID_REPOSITORY_URL`, `INVALID_SCAN_ID`, `INVALID_SCAN_SCOPE`, or `INVALID_SCAN_TRANSITION` codes. Persistence errors include `DUPLICATE_SCAN_ID`, `SCAN_NOT_FOUND`, `SCAN_STATE_CONFLICT`, and `SCAN_STORAGE_ERROR`. Raw driver errors are discarded.
+
+Run `npx nx test api` for offline tests. The [MongoDB guide](../../infrastructure/docker/mongodb/README.md#scan-collection-provisioning) covers the administrative setup and live persistence, index, concurrency, and permission tests.
+
 ### Versioned API conventions
 
 `/api/v1` is reserved for the future application API. Planned routes include `POST /api/v1/scans` for scan initiation, `GET /api/v1/scans` and `GET /api/v1/scans/:scanId` for history and progress, and `GET /api/v1/scans/:scanId/findings` for per-scan findings. These paths currently return the standard `404` for application requests.
 
-The gateway is for trusted local access in this module. Workload identity, OPA enforcement, authorized Orchestrator calls, application schemas, and scan execution are deferred to their assigned modules.
+The gateway is for trusted local access in this module. Workload identity, OPA enforcement, authorized Orchestrator calls, other application schemas, and scan execution are deferred to their assigned modules.

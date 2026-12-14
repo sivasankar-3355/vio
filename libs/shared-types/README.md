@@ -8,4 +8,12 @@ Use `@vio/shared-types` in registered applications, workers, and libraries. This
 
 ## Implementation status
 
-Module 1.6 exports `ScannerId`, `RepositoryCheckoutWorkerId`, `WorkerId`, and `VulnerabilitySeverity`. The scanner union contains the seven vulnerability scanners. Checkout is a separate worker that produces a snapshot. Severity labels align with the dashboard. The assessment, persistence, API, job, identity, and agent contracts are deferred to their owning modules.
+Module 1.6 exports `ScannerId`, `RepositoryCheckoutWorkerId`, `WorkerId`, and `VulnerabilitySeverity`. The scanner union contains the seven vulnerability scanners. Checkout is a separate worker that produces a snapshot. Severity labels align with the dashboard. Persistence documents, HTTP payloads, jobs, identity, and agent message contracts are deferred to their owning modules.
+
+## Scan contracts
+
+Module 2.2 exports `ScanId`, `RepositoryIdentity`, `ScanScope`, `ScanStatus`, and `SnapshotReference`. A scan ID is represented as a lowercase UUID v4 string. A snapshot reference groups a verified commit SHA and an opaque artifact ID. The API Gateway validates inputs at runtime and owns scan creation and lifecycle rules.
+
+`ScanActionId` reuses the registered worker IDs. The frozen `SCAN_ACTION_IDS` list contains `repository-checkout`, `sast`, `sca`, `secrets`, `api-security`, `container`, `iac`, and `ai-security`. Checkout remains separate from `ScannerId`. These IDs identify approved worker operations within the scan's maximum scope. They do not specify a scan plan or the eventual JWT wire format.
+
+`SCAN_STATUSES` reflects Architecture v1.0's eight lifecycle states. See the [API Gateway lifecycle table](../../apps/api/README.md#internal-scan-records) for meanings and allowed transitions.

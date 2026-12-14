@@ -25,9 +25,29 @@ Run from the repository root with Docker Desktop running. Check for an existing 
 
 The Compose example is a reference for variable names. Replace its placeholders before use. If either file already exists, retain it and configure missing settings with matching credentials. Use percent-encoded URI credentials if manually supplying reserved characters.
 
-The official image creates the administrator in `admin` with the `root` role. The init script creates the API user in `vio` with no roles. It can authenticate and run a basic ping. Collection and administrator operations require privileges it lacks. Supply only the API URI to the API process. The administrator is for initialization and local database administration.
+The official image creates the administrator in `admin` with the `root` role. The init script creates the API user in `vio` without roles. Run the scan provisioning command below after first startup to grant collection access. The health check only requires authentication and a ping. Supply only the API URI to the API process. The administrator is for initialization and local database administration.
 
 Init scripts run only during first initialization of an empty data directory. Editing the environment files does not rotate credentials on an initialized volume. Change the relevant user through authenticated database administration and update the corresponding ignored files.
+
+## Scan collection provisioning
+
+Run from the repository root after the local MongoDB container is healthy. This procedure works on both new and existing volumes.
+
+```sh
+node infrastructure/docker/mongodb/provision-scans.mjs
+```
+
+The script authenticates the local administrator against loopback, explicitly creates `vio.scans` if absent, verifies the unique MongoDB primary index `_id_`, and reconciles the dedicated local API user's roles to `vio_api_scans` in `vio`. The role grants exactly `find`, `insert`, and `update` on `vio.scans` and inherits no other roles. The application does not run schema provisioning, and automatic Mongoose collection and index creation are disabled. No timestamp or secondary index is needed for the current ID-based access pattern. The procedure preserves existing documents and does not print credentials.
+
+The role grants no delete, drop, index-management, user-management, or unrelated collection rights. MongoDB allows `insert` on a collection to create that same non-capped collection if absent. Run provisioning before serving scan traffic, and keep administrative changes in the separate procedure. See [MongoDB collection creation privileges](https://www.mongodb.com/docs/v8.0/reference/method/db.createcollection/#access-control).
+
+Run the opt-in scan integration tests after provisioning:
+
+```sh
+npx vitest run --config apps/api/vitest.integration.config.mts
+```
+
+The suite uses the real restricted local API account for operations and the local administrator for index and role inspection and cleanup of its own UUID fixtures. It verifies persistence from a second connection, duplicate ID rejection, lifecycle retries, concurrent conflicts, and denied operations. It does not restart MongoDB. The ordinary Nx test suite remains offline with respect to MongoDB.
 
 ## Commands
 
