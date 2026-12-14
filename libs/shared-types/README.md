@@ -21,3 +21,9 @@ Module 2.2 exports `ScanId`, `RepositoryIdentity`, `ScanScope`, `ScanStatus`, an
 ## Module 2.3 execution contracts
 
 `ExecutionId` is a server-generated lowercase UUID v4. `ApprovedOperationReference` carries only that identifier. `ExecutionAuthorization` uses the existing scan, action, worker, repository and snapshot contracts. Its timestamps are `Date` values in the persistence representation. Future transport serialization belongs to the relevant service contract. `ExecutionState`, `ExecutionStatus`, `WorkerJobReference` and `ExecutionFailureCode` describe Dispatcher-owned state. Runtime validation is the responsibility of the consuming service. The library adds no MongoDB or Kubernetes dependency.
+
+## Module 2.4 finding and remediation contracts
+
+`SecurityFinding` and `RemediationRecommendation` reuse `ScanId`, `ExecutionId`, `SnapshotReference`, and the existing scanner and severity vocabulary. `FindingCategory` is `ScannerId`, which excludes checkout. `FindingSeverity` carries a normalized `VulnerabilitySeverity` or `null` for unknown severity. `FindingConfidence` and optional `RiskAssessment` describe separate concepts. Provenance, classifications, locations, and evidence have explicit shapes. The public contracts use `Date` for timestamps without importing runtime validation or database packages.
+
+Finding Processing owns runtime validation and persistence. See its [persistence documentation](../../apps/finding-processing/README.md#module-24-persistence) for field limits, fingerprint constraints and deferred authorization.

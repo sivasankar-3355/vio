@@ -91,3 +91,18 @@ npm run test:executions:integration
 ```
 
 The unit tests work offline. The separately invoked integration suite requires local MongoDB, provisioning, and the ignored administrator environment file. It creates unique temporary users and test fixtures, exercises the real roles and cleans up only its own users and scan-associated fixtures.
+
+## Finding and remediation provisioning
+
+With the local container running, use the MongoDB administrative credentials in the existing ignored local `.env`:
+
+```bash
+node infrastructure/docker/mongodb/provision-findings.mjs
+npm run test:findings:integration
+```
+
+The repeatable administrative script creates or verifies `vio.findings` and `vio.remediation_recommendations` and their built-in unique `_id_` indexes. It creates `scan_fingerprint_unique` on `(scanId, fingerprint)` for scoped deduplication and finding lists, `finding_execution` on `executionId` for scanner provenance lookups, and `recommendation_finding_scan` on `(findingId, scanId, _id)` for scoped recommendation lists. It creates no TTL indexes and does not reset existing data or volumes.
+
+The script provisions `vio_finding_processing` with `find`, `insert` and `update` limited to the two owned collections, with no inherited roles. Normal repository calls currently expose insertion and reads only. The role gives no deletion, index or user administration, scan scope access, or execution authorization access. Collection-level MongoDB grants do not enforce field-level integrity against a compromised credential. The running API, agents and workers receive no new grants. The script creates no permanent service users.
+
+The integration suite uses a random temporary user with this role, isolated scan IDs, and exact fixture cleanup. It verifies persistence and uniqueness, scan association, exact indexes, and authorized and denied operations. Keep the ordinary workspace verification on the offline suites.

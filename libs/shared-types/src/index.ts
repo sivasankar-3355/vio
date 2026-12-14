@@ -49,7 +49,14 @@ export interface SnapshotReference {
 }
 
 /** Common severity vocabulary, independent of any scanner's original severity. */
-export type VulnerabilitySeverity = 'critical' | 'high' | 'medium' | 'low' | 'informational';
+export const VULNERABILITY_SEVERITIES = Object.freeze([
+  'critical',
+  'high',
+  'medium',
+  'low',
+  'informational',
+] as const);
+export type VulnerabilitySeverity = (typeof VULNERABILITY_SEVERITIES)[number];
 
 export type ExecutionId = string;
 
@@ -105,4 +112,153 @@ export interface ExecutionState extends ApprovedOperationReference {
   readonly completedAt?: Date;
   readonly updatedAt: Date;
   readonly failureCode?: ExecutionFailureCode;
+}
+
+export type FindingId = string;
+export type RemediationId = string;
+export type FindingCategory = ScannerId;
+export type FindingFingerprint = string;
+
+/** Null represents a finding for which normalized severity is unavailable. */
+export type FindingSeverity = VulnerabilitySeverity | null;
+
+export const FINDING_CONFIDENCES = Object.freeze(['high', 'medium', 'low', 'unknown'] as const);
+export type FindingConfidence = (typeof FINDING_CONFIDENCES)[number];
+
+export interface ScannerProvenance {
+  readonly scannerId: ScannerId;
+  readonly scannerVersion?: string;
+  readonly ruleId?: string;
+  readonly rulesetVersion?: string;
+  readonly vulnerabilityDatabaseVersion?: string;
+  readonly detectedAt?: Date;
+}
+
+export interface VulnerabilityClassification {
+  readonly cve?: readonly string[];
+  readonly cwe?: readonly string[];
+  readonly ghsa?: readonly string[];
+  readonly osv?: readonly string[];
+  readonly owasp?: readonly string[];
+  readonly cvss?: {
+    readonly version: '2.0' | '3.0' | '3.1' | '4.0';
+    readonly score: number;
+    readonly vector: string;
+  };
+}
+
+export interface FileLocation {
+  readonly path: string;
+  readonly startLine?: number;
+  readonly endLine?: number;
+  readonly startColumn?: number;
+  readonly endColumn?: number;
+}
+
+export type SourceLocation = FileLocation & { readonly startLine: number };
+export type FindingLocation =
+  | { readonly kind: 'source'; readonly file: SourceLocation }
+  | {
+      readonly kind: 'dependency';
+      readonly ecosystem: string;
+      readonly packageName: string;
+      readonly installedVersion: string;
+      readonly manifest: FileLocation;
+      readonly fixedVersion?: string;
+    }
+  | {
+      readonly kind: 'secret';
+      readonly secretType: string;
+      readonly file: SourceLocation;
+      readonly scannerFingerprint?: string;
+    }
+  | {
+      readonly kind: 'api';
+      readonly endpoint: string;
+      readonly method:
+        | 'GET'
+        | 'HEAD'
+        | 'POST'
+        | 'PUT'
+        | 'PATCH'
+        | 'DELETE'
+        | 'OPTIONS'
+        | 'TRACE'
+        | 'CONNECT';
+      readonly file: FileLocation;
+    }
+  | {
+      readonly kind: 'container';
+      readonly file: FileLocation;
+      readonly image?: string;
+      readonly imageDigest?: string;
+      readonly package?: { readonly name: string; readonly version: string };
+    }
+  | {
+      readonly kind: 'iac';
+      readonly file: FileLocation;
+      readonly resourceType: string;
+      readonly resourceId: string;
+      readonly policyId: string;
+    }
+  | {
+      readonly kind: 'ai';
+      readonly componentId: string;
+      readonly ruleId: string;
+      readonly file: FileLocation;
+    };
+
+export type FindingEvidence =
+  | { readonly kind: 'source-snippet' | 'configuration'; readonly text: string }
+  | { readonly kind: 'vulnerability'; readonly classification: VulnerabilityClassification }
+  | { readonly kind: 'artifact'; readonly artifactId: string }
+  | { readonly kind: 'redacted-secret'; readonly text: '[REDACTED]' };
+
+export interface RiskAssessment {
+  readonly priority: VulnerabilitySeverity;
+  readonly score?: number;
+  readonly evaluationVersion: string;
+  readonly evaluatedAt: Date;
+  readonly factors?: {
+    readonly cvssScore?: number;
+    readonly confidence?: FindingConfidence;
+    readonly exploitability?: 'confirmed' | 'unverified';
+    readonly exposure?: 'confirmed' | 'unverified';
+    readonly assetImportance?: 'high' | 'medium' | 'low';
+  };
+}
+
+export interface SecurityFinding {
+  readonly findingId: FindingId;
+  readonly scanId: ScanId;
+  readonly executionId: ExecutionId;
+  readonly snapshot: SnapshotReference;
+  readonly category: FindingCategory;
+  readonly title: string;
+  readonly description: string;
+  readonly severity: FindingSeverity;
+  readonly originalSeverity?: string;
+  readonly confidence?: FindingConfidence;
+  readonly provenance: ScannerProvenance;
+  readonly classification?: VulnerabilityClassification;
+  readonly location: FindingLocation;
+  readonly evidence: readonly FindingEvidence[];
+  readonly fingerprint: FindingFingerprint;
+  readonly risk?: RiskAssessment;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface RemediationRecommendation {
+  readonly remediationId: RemediationId;
+  readonly scanId: ScanId;
+  readonly findingId: FindingId;
+  readonly summary: string;
+  readonly recommendation: string;
+  readonly location?: FileLocation;
+  readonly codeExample?: { readonly language?: string; readonly text: string };
+  readonly source: 'remediation-agent';
+  readonly model?: { readonly provider: string; readonly name: string; readonly version?: string };
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
 }

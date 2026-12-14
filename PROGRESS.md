@@ -14,10 +14,19 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 2.1 | Complete | Authenticated local MongoDB, reusable database library, and API Gateway lifecycle integration |
 | 2.2 | Complete | Internal scan records, authoritative scope, lifecycle validation, and collection permissions |
 | 2.3 | Complete | Separate execution authorization and state models, lifecycle validation, atomic claiming and collection permissions |
-| 2.4 | Next | Pending |
+| 2.4 | Complete | Security finding and remediation recommendation contracts, storage and collection permissions |
+| 2.5 | Next | Pending |
 | 3–17 | Pending | Scan lifecycle through end-to-end security testing and threat model validation |
 
-Module 1 and Modules 2.1–2.3 are complete. Module 2.4 is next and has not started.
+Module 1 and Modules 2.1–2.4 are complete. Module 2.5 is next and has not started.
+
+## Security findings and remediation recommendations
+
+- Finding Processing owns separate `findings` and `remediation_recommendations` collections. Strict schemas reuse the seven scanner identifiers and the existing browser-compatible severity vocabulary. Findings preserve scanner provenance, verified snapshot references, category-specific locations, original scanner severity, bounded evidence and optional risk metadata. Secret evidence accepts only the fixed redaction marker.
+- Both collections use server-generated UUIDs as their MongoDB primary keys. A unique scan-and-fingerprint index rejects duplicate findings within a scan. Execution and finding association indexes support provenance and recommendation lookups. The repository checks the finding's scan before inserting a recommendation. It exposes no generic writes or finding-resolution operation.
+- Repeatable local provisioning grants `vio_finding_processing` find, insert and update on the two owned collections and creates no users. The repository exposes only insertion and reads. No API, agent or worker permissions were added. Collection roles do not enforce field-level integrity.
+- Uncached workspace verification passed formatting, lint, type checks, tests and builds. The 62 Module 2.4 offline tests and five opt-in MongoDB tests passed. Repeatable provisioning, same-scan uniqueness, cross-scan isolation and denied scope, approval and administrative writes were verified. All four Module 2.3 live regression tests passed. The audit gate passed with eight low and four moderate development advisories and no high or critical findings.
+- Finding Processing remains outside the 11-project Nx graph. Authenticated submission, trusted execution and artifact association, scanner-specific redaction, fingerprint generation, normalization, risk evaluation and recommendation generation remain pending. Architecture v1.0 is unchanged. See the [persistence documentation](apps/finding-processing/README.md#module-24-persistence) and [local provisioning guide](infrastructure/docker/mongodb/README.md#finding-and-remediation-provisioning).
 
 ## Execution authorization and state
 
@@ -129,7 +138,7 @@ The underlying advisories are [GHSA-4x64-245j-54h4](https://github.com/advisorie
 
 ## Known issues and limitations
 
-- Nx discovers the Angular dashboard, Express API Gateway, and nine shared libraries. Tool Gateway and Worker Dispatcher have persistence source and tests outside the Nx graph. The remaining application and worker placeholders contain documentation only. The local MongoDB Compose environment is available. Cluster infrastructure and production runtime controls are planned.
+- Nx discovers the Angular dashboard, Express API Gateway, and nine shared libraries. Tool Gateway, Worker Dispatcher and Finding Processing have persistence source and tests outside the Nx graph. The remaining application and worker placeholders contain documentation only. The local MongoDB Compose environment is available. Cluster infrastructure and production runtime controls are planned.
 - Development advisories remain open. See the [audit baseline](#dependency-audit-baseline).
 - A future publicly exposed deployment requires access and abuse controls beyond the trusted-local design.
 
