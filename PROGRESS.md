@@ -11,10 +11,20 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 1.5 | Complete | Express API Gateway foundation with health probes and local HTTP security controls |
 | 1.6 | Complete | Nine Nx libraries, shared contracts, and enforced dependency boundaries |
 | 1.7 | Complete | Workspace quality checks, environment conventions, and local CI workflow |
-| 2 | Next | Database and Data Models |
+| 2.1 | Complete | Authenticated local MongoDB, reusable database library, and API Gateway lifecycle integration |
+| 2.2 | Next | Scan Records and Authoritative Scan Scope |
 | 3–17 | Pending | Scan lifecycle through end-to-end security testing and threat model validation |
 
-Module 1 is complete. Module 2, Database and Data Models, is next and has not started.
+Module 1 and Module 2.1 are complete. Module 2.2, Scan Records and Authoritative Scan Scope, is next and has not started.
+
+## MongoDB foundation
+
+- Docker Desktop 28.4.0 and Compose 2.39.4 ran the official `mongo:8.0.32` image as native Linux ARM64 on Apple Silicon. The container runs MongoDB under the image's database account with authentication and host publication limited to `127.0.0.1:27017`. It uses a named data volume, no auto-restart, a 1 GiB memory limit, one CPU and a 0.25 GiB WiredTiger cache. Live health-test samples were 101.5–121.1 MiB and 0.52–0.88% CPU. These were light-load snapshots.
+- The initialization administrator has the `root` role in `admin`. The separate API user in `vio` has no collection or administration roles. Credential files are Git-ignored and mode 0600. Live checks rejected unauthenticated protected operations, bad credentials, API collection reads and API administrative requests. Authorized test data survived restart and recreation on the same volume. The temporary collection and user were removed.
+- Added Mongoose 9.13.4 to the existing `@vio/database` library. Zod validates credentials and pool and timeout settings. Each connection has an explicit lifecycle, a bounded shared readiness probe and idempotent disposal. Automatic collection creation, indexes and buffering are disabled by default. Lifecycle diagnostics omit raw driver errors and URIs.
+- API startup waits for MongoDB and fails safely if the connection is unavailable. Live readiness returned 200, then 503 during an outage, then 200 after recovery. Liveness remained 200 and shutdown drained HTTP before closing MongoDB. Generated passwords were absent from inspected operational logs.
+- Uncached workspace formatting, lint, strict type checks, builds and 142 tests passed (87 API, 17 database, 38 dashboard). The npm audit gate passed with 12 existing development advisories and zero production advisories. The Nx graph gained the API-to-database dependency. Nx rejected a temporary frontend database import, and the existing worker restriction was verified in configuration.
+- Collection-specific permissions, schemas, GridFS, TLS and production deployment hardening are deferred. See the [local MongoDB guide](infrastructure/docker/mongodb/README.md) for commands and the separate live verification.
 
 ## Architecture v1.0 amendment
 
@@ -102,7 +112,7 @@ The underlying advisories are [GHSA-4x64-245j-54h4](https://github.com/advisorie
 
 ## Known issues and limitations
 
-- Nx discovers the Angular dashboard, Express API Gateway, and nine shared libraries. The remaining application and worker placeholders contain documentation only. Platform infrastructure and its runtime security controls are planned.
+- Nx discovers the Angular dashboard, Express API Gateway, and nine shared libraries. The remaining application and worker placeholders contain documentation only. The local MongoDB Compose environment is available. Cluster infrastructure and production runtime controls are planned.
 - Development advisories remain open. See the [audit baseline](#dependency-audit-baseline).
 - A future publicly exposed deployment requires access and abuse controls beyond the trusted-local design.
 

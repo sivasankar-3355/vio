@@ -9,6 +9,8 @@ import { parseEnvironment } from '../src/config/env';
 import { createLogger } from '../src/config/logger';
 import { validateRequest } from '../src/middleware/validate-request';
 
+import { databaseEnvironment } from './fixtures';
+
 const allowedOrigin = 'http://localhost:4200';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const servers: Server[] = [];
@@ -24,7 +26,7 @@ async function startTestApp(environment: NodeJS.ProcessEnv = {}, apiRouter?: Rou
   let ready = true;
   const server = createServer(
     createApp({
-      config: parseEnvironment({ NODE_ENV: 'test', ...environment }),
+      config: parseEnvironment({ NODE_ENV: 'test', ...databaseEnvironment, ...environment }),
       logger: createLogger('info', destination),
       isReady: () => ready,
       apiRouter,

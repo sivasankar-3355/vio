@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { parseEnvironment } from '../src/config/env';
 
+import { databaseEnvironment } from './fixtures';
+
+const database = {
+  ...databaseEnvironment,
+  MONGODB_MAX_POOL_SIZE: 5,
+  MONGODB_MIN_POOL_SIZE: 0,
+  MONGODB_SERVER_SELECTION_TIMEOUT_MS: 5000,
+  MONGODB_CONNECT_TIMEOUT_MS: 5000,
+  MONGODB_SOCKET_TIMEOUT_MS: 10000,
+};
+
 describe('API environment', () => {
   it('provides loopback development defaults', () => {
-    expect(parseEnvironment({})).toEqual({
+    expect(parseEnvironment(databaseEnvironment)).toEqual({
       NODE_ENV: 'development',
       HOST: '127.0.0.1',
       PORT: 3000,
@@ -12,12 +23,14 @@ describe('API environment', () => {
       REQUEST_BODY_LIMIT: '100kb',
       RATE_LIMIT_WINDOW_MS: 60_000,
       RATE_LIMIT_MAX_REQUESTS: 120,
+      database,
     });
   });
 
   it('accepts explicit values and a list of origins', () => {
     expect(
       parseEnvironment({
+        ...databaseEnvironment,
         NODE_ENV: 'test',
         HOST: '::1',
         PORT: '3001',
@@ -36,6 +49,7 @@ describe('API environment', () => {
       REQUEST_BODY_LIMIT: '10kb',
       RATE_LIMIT_WINDOW_MS: 5000,
       RATE_LIMIT_MAX_REQUESTS: 10,
+      database,
     });
   });
 
@@ -66,6 +80,12 @@ describe('API environment', () => {
   ])('rejects invalid %s value %j', (name, value) => {
     expect(() => parseEnvironment({ [name]: value })).toThrow(
       expect.objectContaining({ invalidVariables: [name] }),
+    );
+  });
+
+  it('requires an authenticated MongoDB URI', () => {
+    expect(() => parseEnvironment({})).toThrow(
+      expect.objectContaining({ invalidVariables: ['MONGODB_URI'] }),
     );
   });
 

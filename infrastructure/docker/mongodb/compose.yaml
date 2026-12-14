@@ -1,0 +1,39 @@
+name: vio-mongodb
+services:
+  mongodb:
+    image: mongo:8.0.32
+    command: ['mongod', '--auth', '--bind_ip_all', '--wiredTigerCacheSizeGB', '0.25']
+    restart: 'no'
+    cpus: 1.0
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - '127.0.0.1:27017:27017'
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:?Set the local administrator username}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?Set the local administrator password}
+      VIO_MONGO_API_USERNAME: ${VIO_MONGO_API_USERNAME:?Set the local API username}
+      VIO_MONGO_API_PASSWORD: ${VIO_MONGO_API_PASSWORD:?Set the local API password}
+    volumes:
+      - mongo-data:/data/db
+      - ./init-api-user.js:/docker-entrypoint-initdb.d/10-api-user.js:ro
+    healthcheck:
+      # The temporary initialization server only listens on the container loopback.
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --host "$$HOSTNAME" --eval
+          'const vio=db.getSiblingDB("vio");
+          vio.auth(process.env.VIO_MONGO_API_USERNAME,process.env.VIO_MONGO_API_PASSWORD);
+          quit(vio.runCommand({ping:1}).ok === 1 ? 0 : 1)'
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    logging:
+      options:
+        max-size: '5m'
+        max-file: '2'
+volumes:
+  mongo-data:

@@ -12,7 +12,7 @@ import { createHealthRouter } from './routes/health';
 interface AppOptions {
   config: ApiConfig;
   logger: Logger;
-  isReady: () => boolean;
+  isReady: () => boolean | Promise<boolean>;
   apiRouter?: Router;
 }
 

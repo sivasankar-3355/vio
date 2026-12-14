@@ -87,6 +87,7 @@ export default [
         project: [
           'apps/*/tsconfig.spec.json',
           'apps/*/tsconfig.app.json',
+          'libs/*/tsconfig.spec.json',
           'libs/*/tsconfig.lib.json',
           'workers/*/tsconfig.spec.json',
           'workers/*/tsconfig.app.json',

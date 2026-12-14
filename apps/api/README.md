@@ -4,7 +4,7 @@ The Express API Gateway validates public GitHub repository URLs, establishes aut
 
 ## Current foundation
 
-Module 1.5 implements the local HTTP server, environment validation, middleware, and health probes. It uses Express 5, strict TypeScript, Zod, dotenv, Helmet, CORS, Pino with pino-http, and express-rate-limit. Nx provides build and serve targets, infers lint from the workspace ESLint configuration, and runs the existing Vitest setup. The project is tagged `type:service` and `scope:api`.
+The foundation implements the local HTTP server, environment validation, middleware, and health probes. It uses Express 5, strict TypeScript, Zod, dotenv, Helmet, CORS, Pino with pino-http, and express-rate-limit. Nx provides build and serve targets, infers lint from the workspace ESLint configuration, and runs the existing Vitest setup. The project is tagged `type:service` and `scope:api`.
 
 ```text
 apps/api/
@@ -27,7 +27,7 @@ apps/api/
 
 ## Development
 
-Run from the repository root with Node.js 22 and the workspace npm version.
+Run from the repository root with Node.js 22 and the workspace npm version. Start [local MongoDB](../../infrastructure/docker/mongodb/README.md) first.
 
 ```sh
 npm ci
@@ -37,11 +37,11 @@ npx nx lint api
 npx nx test api
 ```
 
-The development server listens at `http://127.0.0.1:3000` by default. The build emits `dist/apps/api/main.js`. To run the built server with the workspace dependencies installed, use `node dist/apps/api/main.js` from the repository root.
+The development server listens at `http://127.0.0.1:3000` by default. Use the Nx serve target to resolve the built workspace libraries.
 
 ### Environment
 
-Defaults work without an environment file. For local overrides, copy `apps/api/.env.example` to `apps/api/.env`. The existing Git ignore rules exclude local environment files. Process environment variables take precedence over the file. Invalid supported settings stop startup, and diagnostics report variable names without their values.
+MongoDB configuration is required at startup. Follow the local MongoDB guide to populate the ignored `apps/api/.env` with the dedicated API user URI. Keep the database administrator credentials out of the API environment. Process environment variables take precedence over the file. Invalid settings stop startup, and diagnostics report variable names without their values.
 
 | Variable | Default | Accepted values |
 | --- | --- | --- |
@@ -54,6 +54,8 @@ Defaults work without an environment file. For local overrides, copy `apps/api/.
 | `RATE_LIMIT_WINDOW_MS` | `60000` | Positive integer up to the Node timer limit of 2147483647 |
 | `RATE_LIMIT_MAX_REQUESTS` | `120` | Positive safe integer per client IP and window |
 
+`MONGODB_URI` has no fallback. The API user authenticates against `vio` and has no collection roles. The [database configuration reference](../../libs/database/README.md) lists the optional pool and timeout settings. The listener starts after the connection and initial ping succeed.
+
 The CORS default matches the dashboard's documented development URL. Add the exact origin to the list if you use another dashboard port or hostname. The deployment module will configure an appropriate container bind address for Kubernetes.
 
 ### Health and shutdown
@@ -61,9 +63,9 @@ The CORS default matches the dashboard's documented development URL. Add the exa
 | Method and path | Responses |
 | --- | --- |
 | `GET /health/live` | `200` with `{"status":"ok"}` while the server can answer |
-| `GET /health/ready` | `200` with `{"status":"ready"}` after initialization, or `503` with `{"status":"not_ready"}` while unready or draining |
+| `GET /health/ready` | `200` with `{"status":"ready"}` when initialized and MongoDB responds to a bounded ping, or `503` with `{"status":"not_ready"}` while unready or draining |
 
-Health responses disable caching. Readiness currently measures application state. Dependency-specific checks belong with the future MongoDB, Redis, and other integrations. SIGINT and SIGTERM clear readiness and close the listener. In-flight requests have up to ten seconds to finish, after which remaining connections are closed and the process returns a failure status.
+Health responses disable caching. Readiness returns only the health status when the database is unreachable. Liveness is independent of MongoDB. SIGINT and SIGTERM clear readiness and close the listener. In-flight HTTP requests have up to ten seconds to finish. The process closes remaining HTTP connections on timeout and closes MongoDB after HTTP draining. Database startup and shutdown diagnostics omit connection details.
 
 ## Middleware order
 
@@ -85,4 +87,4 @@ The validator rejects credentials, non-default and ambiguous port spellings, alt
 
 `/api/v1` is reserved for the future application API. Planned routes include `POST /api/v1/scans` for scan initiation, `GET /api/v1/scans` and `GET /api/v1/scans/:scanId` for history and progress, and `GET /api/v1/scans/:scanId/findings` for per-scan findings. These paths currently return the standard `404` for application requests.
 
-The gateway is for trusted local access in this module. Workload identity, OPA enforcement, authorized Orchestrator calls, database access, and scan execution are deferred to their assigned modules.
+The gateway is for trusted local access in this module. Workload identity, OPA enforcement, authorized Orchestrator calls, application schemas, and scan execution are deferred to their assigned modules.

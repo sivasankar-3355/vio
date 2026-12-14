@@ -1,3 +1,4 @@
+import { DatabaseConfigError, parseDatabaseConfig, type DatabaseConfig } from '@vio/database';
 import { z } from 'zod';
 
 function positiveInteger(max: number) {
@@ -34,7 +35,7 @@ const environmentSchema = z.object({
   RATE_LIMIT_MAX_REQUESTS: positiveInteger(Number.MAX_SAFE_INTEGER).prefault('120'),
 });
 
-export type ApiConfig = z.output<typeof environmentSchema>;
+export type ApiConfig = z.output<typeof environmentSchema> & { database: DatabaseConfig };
 
 export class ConfigError extends Error {
   constructor(readonly invalidVariables: string[]) {
@@ -47,5 +48,10 @@ export function parseEnvironment(environment: NodeJS.ProcessEnv): ApiConfig {
   if (!result.success) {
     throw new ConfigError([...new Set(result.error.issues.map((issue) => String(issue.path[0])))]);
   }
-  return result.data;
+  try {
+    return { ...result.data, database: parseDatabaseConfig(environment) };
+  } catch (error: unknown) {
+    if (error instanceof DatabaseConfigError) throw new ConfigError(error.invalidVariables);
+    throw error;
+  }
 }
