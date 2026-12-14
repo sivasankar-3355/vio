@@ -51,14 +51,16 @@
     "zod": "^4.6.7"
   },
   "scripts": {
-    "lint": "nx run-many -t lint --parallel=2",
+    "lint": "nx run-many -t lint --parallel=2 && eslint apps/tool-gateway apps/worker-dispatcher infrastructure/docker/mongodb/provision-executions.mjs infrastructure/docker/mongodb/executions.integration.ts vitest.executions*.mts",
     "format": "prettier --write \"**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs,json,html,scss,css,yml,yaml}\" README.md .prettierrc",
     "format:check": "prettier --check \"**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs,json,html,scss,css,yml,yaml}\" README.md .prettierrc",
-    "typecheck": "nx run-many -t typecheck --parallel=2",
-    "test": "nx run-many -t test --parallel=1",
+    "typecheck": "nx run-many -t typecheck --parallel=2 && tsc -p apps/tool-gateway/tsconfig.spec.json && tsc -p apps/worker-dispatcher/tsconfig.spec.json && tsc -p infrastructure/docker/mongodb/tsconfig.executions.json",
+    "test": "nx run-many -t test --parallel=1 && npm run test:executions",
     "test:coverage": "nx run-many -t test -c coverage --parallel=1 --skip-nx-cache",
     "build": "nx run-many -t build --parallel=2",
     "audit": "npm audit --audit-level=high",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
+    "test:executions": "vitest run --config vitest.executions.config.mts",
+    "test:executions:integration": "vitest run --config vitest.executions.integration.config.mts"
   }
 }

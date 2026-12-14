@@ -9,6 +9,9 @@ export default defineConfig({
       '@vio/shared-types': fileURLToPath(
         new URL('../../libs/shared-types/src/index.ts', import.meta.url),
       ),
+      '@vio/repository-utils': fileURLToPath(
+        new URL('../../libs/repository-utils/src/index.ts', import.meta.url),
+      ),
       '@vio/database': fileURLToPath(new URL('../../libs/database/src/index.ts', import.meta.url)),
     },
   },

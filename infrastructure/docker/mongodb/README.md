@@ -67,3 +67,27 @@ docker compose stop
 From the repository root, run `node infrastructure/docker/mongodb/verify-local.mjs` for a live check. It connects to the loopback deployment, tests authentication and authorization, writes and reads a temporary record under a uniquely named database, restarts and recreates only the Compose MongoDB container, then verifies the same named volume and removes its temporary collection and user. Run it when a brief interruption to the Vio database is acceptable. The temporary identity has `readWrite` only in its disposable database. Regular workspace tests mock MongoDB.
 
 Start the API from the root with `npx nx serve api`, then check `curl -i http://127.0.0.1:3000/health/live` and `curl -i http://127.0.0.1:3000/health/ready`.
+
+## Module 2.3 execution collections
+
+With local MongoDB running, run this repeatable administrator command from the repository root.
+
+```sh
+node infrastructure/docker/mongodb/provision-executions.mjs
+```
+
+It creates or verifies `vio.execution_authorizations` and `vio.execution_states` and their built-in unique `_id_` indexes. The `_id` is the execution UUID in both collections. The authorization collection also has a unique `scan_idempotency_unique` index on `(scanId, idempotencyKey)`. Its leading field supports scan lookups. The procedure does not use TTL indexes or delete existing data.
+
+| Role in `vio` | `execution_authorizations` | `execution_states` |
+| --- | --- | --- |
+| `vio_tool_gateway_execution` | `find`, `insert` | None |
+| `vio_worker_dispatcher_execution` | `find` | `find`, `insert`, `update` |
+
+Roles have no inherited grants. The script does not provision permanent service users or change other roles. No agents, workers or other services receive grants here. MongoDB administrators remain privileged. The roles govern collection-level actions; they cannot enforce field-level rules within the mutable state collection. Even a credential restricted to inserting approvals is sensitive because it can create records outside the application's normal approval flow. The Dispatcher must independently validate authorizations before using them.
+
+```sh
+npm run test:executions
+npm run test:executions:integration
+```
+
+The unit tests work offline. The separately invoked integration suite requires local MongoDB, provisioning, and the ignored administrator environment file. It creates unique temporary users and test fixtures, exercises the real roles and cleans up only its own users and scan-associated fixtures.

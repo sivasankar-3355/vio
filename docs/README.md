@@ -32,11 +32,12 @@ The table is an allowlist for internal source imports. Applications and workers 
 | Source scope | Allowed internal library imports |
 | --- | --- |
 | `dashboard`, `workload-identity-issuer` | `shared-types`, `observability` |
-| `api` | `shared-types`, `observability`, `database` |
+| `api` | `shared-types`, `observability`, `database`, `repository-utils` |
 | `orchestrator` | `shared-types`, `observability`, `llm-client` |
 | `repository-intelligence` | `shared-types`, `observability`, `llm-client`, `repository-utils` |
 | `remediation` | `shared-types`, `observability`, `llm-client` |
-| `tool-gateway`, `worker-dispatcher` | `shared-types`, `observability`, `queue`, `database` |
+| `tool-gateway` | `shared-types`, `observability`, `queue`, `database`, `repository-utils` |
+| `worker-dispatcher` | `shared-types`, `observability`, `queue`, `database` |
 | `finding-processing` | `finding-normalizer`, `risk-engine`, `shared-types`, `scanner-sdk`, `database`, `queue`, `observability` |
 | `memory-service`, `audit-service` | `shared-types`, `observability`, `database` |
 | `repository-checkout` | `shared-types`, `observability`, `repository-utils` |

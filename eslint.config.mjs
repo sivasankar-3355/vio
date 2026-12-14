@@ -10,10 +10,12 @@ const serviceWithQueue = ['database', 'queue'];
 const agentLibraries = ['llm-client'];
 const scopedImports = [
   [['dashboard', 'workload-identity-issuer'], []],
-  [['api', 'memory-service', 'audit-service'], ['database']],
+  [['api'], ['database', 'repository-utils']],
+  [['memory-service', 'audit-service'], ['database']],
   [['orchestrator', 'remediation'], agentLibraries],
   [['repository-intelligence'], [...agentLibraries, 'repository-utils']],
-  [['tool-gateway', 'worker-dispatcher'], serviceWithQueue],
+  [['tool-gateway'], [...serviceWithQueue, 'repository-utils']],
+  [['worker-dispatcher'], serviceWithQueue],
   [
     ['finding-processing'],
     ['finding-normalizer', 'risk-engine', 'scanner-sdk', ...serviceWithQueue],

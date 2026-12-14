@@ -8,7 +8,7 @@ Use `@vio/shared-types` in registered applications, workers, and libraries. This
 
 ## Implementation status
 
-Module 1.6 exports `ScannerId`, `RepositoryCheckoutWorkerId`, `WorkerId`, and `VulnerabilitySeverity`. The scanner union contains the seven vulnerability scanners. Checkout is a separate worker that produces a snapshot. Severity labels align with the dashboard. Persistence documents, HTTP payloads, jobs, identity, and agent message contracts are deferred to their owning modules.
+Module 1.6 exports `ScannerId`, `RepositoryCheckoutWorkerId`, `WorkerId`, and `VulnerabilitySeverity`. The scanner union contains the seven vulnerability scanners. Checkout is a separate worker that produces a snapshot. Severity labels align with the dashboard. Full persistence documents, HTTP payloads, job templates, identity, and agent message contracts are owned by their respective services.
 
 ## Scan contracts
 
@@ -17,3 +17,7 @@ Module 2.2 exports `ScanId`, `RepositoryIdentity`, `ScanScope`, `ScanStatus`, an
 `ScanActionId` reuses the registered worker IDs. The frozen `SCAN_ACTION_IDS` list contains `repository-checkout`, `sast`, `sca`, `secrets`, `api-security`, `container`, `iac`, and `ai-security`. Checkout remains separate from `ScannerId`. These IDs identify approved worker operations within the scan's maximum scope. They do not specify a scan plan or the eventual JWT wire format.
 
 `SCAN_STATUSES` reflects Architecture v1.0's eight lifecycle states. See the [API Gateway lifecycle table](../../apps/api/README.md#internal-scan-records) for meanings and allowed transitions.
+
+## Module 2.3 execution contracts
+
+`ExecutionId` is a server-generated lowercase UUID v4. `ApprovedOperationReference` carries only that identifier. `ExecutionAuthorization` uses the existing scan, action, worker, repository and snapshot contracts. Its timestamps are `Date` values in the persistence representation. Future transport serialization belongs to the relevant service contract. `ExecutionState`, `ExecutionStatus`, `WorkerJobReference` and `ExecutionFailureCode` describe Dispatcher-owned state. Runtime validation is the responsibility of the consuming service. The library adds no MongoDB or Kubernetes dependency.

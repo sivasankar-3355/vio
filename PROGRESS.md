@@ -13,10 +13,18 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 1.7 | Complete | Workspace quality checks, environment conventions, and local CI workflow |
 | 2.1 | Complete | Authenticated local MongoDB, reusable database library, and API Gateway lifecycle integration |
 | 2.2 | Complete | Internal scan records, authoritative scope, lifecycle validation, and collection permissions |
-| 2.3 | Next | Pending |
+| 2.3 | Complete | Separate execution authorization and state models, lifecycle validation, atomic claiming and collection permissions |
+| 2.4 | Next | Pending |
 | 3–17 | Pending | Scan lifecycle through end-to-end security testing and threat model validation |
 
-Module 1 and Modules 2.1–2.2 are complete. Module 2.3 is next and has not started.
+Module 1 and Modules 2.1–2.3 are complete. Module 2.4 is next and has not started.
+
+## Execution authorization and state
+
+- The Tool Gateway owns insert-only `execution_authorizations`. The Worker Dispatcher owns mutable `execution_states`. Both use the execution UUID as the unique MongoDB `_id`. A unique `(scanId, idempotencyKey)` index also supports scan association lookups. Identical replays preserve the original approval and expiry. Conflicting replays are rejected.
+- The authorization model validates the approved worker mapping, canonical repository identity, snapshot requirements and authorization timestamp ordering. The state repository creates initial state idempotently and uses a single conditional update to claim a queued execution and record attempt and claim metadata. The remaining lifecycle transitions are modeled and validated without writes.
+- Local administrative provisioning creates the collections, indexes and collection-level roles without permanent users. Four live MongoDB tests verified duplicate prevention, idempotency, single-winner concurrent claims and the two service roles' distinct permissions. All five Module 2.2 MongoDB integration regressions passed. Uncached workspace verification passed formatting, lint, type checks, tests and builds across the 11 existing Nx projects, plus the standalone checks and 20 new offline tests. The audit gate passed with the existing 8 low and 4 moderate development advisories.
+- The GitHub URL parser now lives in Repository Utilities so the API and Tool Gateway validate the same canonical representation. The two service directories remain outside the Nx graph. Workload authentication, actual policy decisions, queue consistency, Job creation and reconciliation, and terminal-state writes remain pending. Architecture v1.0 is unchanged.
 
 ## Scan records and authoritative scope
 
@@ -121,7 +129,7 @@ The underlying advisories are [GHSA-4x64-245j-54h4](https://github.com/advisorie
 
 ## Known issues and limitations
 
-- Nx discovers the Angular dashboard, Express API Gateway, and nine shared libraries. The remaining application and worker placeholders contain documentation only. The local MongoDB Compose environment is available. Cluster infrastructure and production runtime controls are planned.
+- Nx discovers the Angular dashboard, Express API Gateway, and nine shared libraries. Tool Gateway and Worker Dispatcher have persistence source and tests outside the Nx graph. The remaining application and worker placeholders contain documentation only. The local MongoDB Compose environment is available. Cluster infrastructure and production runtime controls are planned.
 - Development advisories remain open. See the [audit baseline](#dependency-audit-baseline).
 - A future publicly exposed deployment requires access and abuse controls beyond the trusted-local design.
 
