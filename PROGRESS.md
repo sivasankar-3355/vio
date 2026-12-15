@@ -15,10 +15,19 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 2.2 | Complete | Internal scan records, authoritative scope, lifecycle validation, and collection permissions |
 | 2.3 | Complete | Separate execution authorization and state models, lifecycle validation, atomic claiming and collection permissions |
 | 2.4 | Complete | Security finding and remediation recommendation contracts, storage and collection permissions |
-| 2.5 | Next | Pending |
+| 2.5 | Complete | Repository snapshot association, artifact metadata lifecycle, and collection permissions |
+| 2.6 | Next | Pending |
 | 3–17 | Pending | Scan lifecycle through end-to-end security testing and threat model validation |
 
-Module 1 and Modules 2.1–2.4 are complete. Module 2.5 is next and has not started.
+Module 1 and Modules 2.1–2.5 are complete. Module 2.6 is next and has not started.
+
+## Repository snapshots and artifact metadata
+
+- Finding Processing owns `vio.artifacts`. Checkout snapshots and sanitized scanner reports use server-generated UUIDs, strict scan and execution associations, and allowlisted lifecycle transitions. Atomic conditional writes finalize verified storage metadata and reject conflicting state changes. Availability requires a fixed-bucket GridFS reference, SHA-256 digest, bounded content metadata and actual safe-integer byte counts. Retention expiration and confirmed cleanup preserve metadata and provenance.
+- The API Gateway validates the structural checkout association with the canonical repository from the approved execution. It reuses the existing commit and artifact reference and retains sole ownership of authoritative scan binding. Verification of checkout provenance and the atomic one-time binding are deferred to Module 7.
+- Repeatable provisioning adds only find, insert and update on artifact metadata to `vio_finding_processing`. It adds scan and execution lookup indexes and uniqueness for validated storage references. It grants no binary GridFS, scan scope or administrative permissions and adds no TTL indexes or persistent users.
+- Uncached workspace verification passed formatting, lint, type checks, offline tests and all 11 builds. The API passed 126 tests, including 14 new snapshot tests. Finding Processing passed 92 offline tests, including 30 new artifact tests. All nine live finding and artifact tests passed, including four new tests for metadata persistence, concurrency, lifecycle and permissions. The four live execution regressions passed. The npm audit gate reported eight low and four moderate development advisories and no high or critical findings.
+- Finding Processing remains outside the 11-project Nx graph. Runtime authorization, archive processing, hashing, GridFS I/O, artifact routes, and cleanup scheduling remain deferred. Architecture v1.0 is unchanged. See the [artifact model](apps/finding-processing/README.md#module-25-snapshot-and-artifact-metadata) and [local provisioning guide](infrastructure/docker/mongodb/README.md#artifact-metadata-provisioning).
 
 ## Security findings and remediation recommendations
 

@@ -43,9 +43,51 @@ export const SCAN_STATUSES = Object.freeze([
 
 export type ScanStatus = (typeof SCAN_STATUSES)[number];
 
+export type ArtifactId = string;
+
 export interface SnapshotReference {
   readonly commitSha: string;
-  readonly artifactId: string;
+  readonly artifactId: ArtifactId;
+}
+
+/** Checkout association prepared for the API Gateway's future scan binding. */
+export interface RepositorySnapshot extends SnapshotReference {
+  readonly scanId: ScanId;
+  readonly checkoutExecutionId: ExecutionId;
+  readonly repository: RepositoryIdentity;
+  readonly createdAt: Date;
+}
+
+export const ARTIFACT_TYPES = Object.freeze(['repository-snapshot', 'scanner-report'] as const);
+export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
+
+export const ARTIFACT_STATUSES = Object.freeze([
+  'UPLOADING',
+  'VALIDATING',
+  'AVAILABLE',
+  'REJECTED',
+  'EXPIRED',
+  'DELETED',
+] as const);
+export type ArtifactStatus = (typeof ARTIFACT_STATUSES)[number];
+
+export const ARTIFACT_FAILURE_CODES = Object.freeze([
+  'UPLOAD_INTERRUPTED',
+  'INTEGRITY_MISMATCH',
+  'INVALID_CONTENT',
+  'SIZE_LIMIT_EXCEEDED',
+] as const);
+export type ArtifactFailureCode = (typeof ARTIFACT_FAILURE_CODES)[number];
+
+export interface ArtifactChecksum {
+  readonly algorithm: 'sha256';
+  readonly digest: string;
+}
+
+export interface ArtifactSize {
+  readonly storedBytes: number;
+  readonly expandedBytes?: number;
+  readonly fileCount?: number;
 }
 
 /** Common severity vocabulary, independent of any scanner's original severity. */
@@ -211,7 +253,7 @@ export type FindingLocation =
 export type FindingEvidence =
   | { readonly kind: 'source-snippet' | 'configuration'; readonly text: string }
   | { readonly kind: 'vulnerability'; readonly classification: VulnerabilityClassification }
-  | { readonly kind: 'artifact'; readonly artifactId: string }
+  | { readonly kind: 'artifact'; readonly artifactId: ArtifactId }
   | { readonly kind: 'redacted-secret'; readonly text: '[REDACTED]' };
 
 export interface RiskAssessment {

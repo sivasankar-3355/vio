@@ -27,3 +27,9 @@ Module 2.2 exports `ScanId`, `RepositoryIdentity`, `ScanScope`, `ScanStatus`, an
 `SecurityFinding` and `RemediationRecommendation` reuse `ScanId`, `ExecutionId`, `SnapshotReference`, and the existing scanner and severity vocabulary. `FindingCategory` is `ScannerId`, which excludes checkout. `FindingSeverity` carries a normalized `VulnerabilitySeverity` or `null` for unknown severity. `FindingConfidence` and optional `RiskAssessment` describe separate concepts. Provenance, classifications, locations, and evidence have explicit shapes. The public contracts use `Date` for timestamps without importing runtime validation or database packages.
 
 Finding Processing owns runtime validation and persistence. See its [persistence documentation](../../apps/finding-processing/README.md#module-24-persistence) for field limits, fingerprint constraints and deferred authorization.
+
+## Module 2.5 snapshot and artifact contracts
+
+`ArtifactId` is an opaque string to snapshot and finding consumers. The metadata repository generates lowercase UUID v4 IDs. The existing `SnapshotReference` shape is unchanged. `RepositorySnapshot` adds the scan, checkout execution, authorized repository identity, and creation timestamp to that reference. It describes an association for the API Gateway to verify and bind in Module 7.
+
+`ArtifactType`, `ArtifactStatus`, `ArtifactFailureCode`, `ArtifactChecksum`, and `ArtifactSize` describe metadata. Findings and snapshots contain no binary content or GridFS identifiers. Finding Processing owns the runtime schemas and storage representation. See its [snapshot and artifact documentation](../../apps/finding-processing/README.md#module-25-snapshot-and-artifact-metadata).

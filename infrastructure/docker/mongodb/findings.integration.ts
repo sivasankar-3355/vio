@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import dotenv from 'dotenv';
 import mongoose, { type Connection } from 'mongoose';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { createArtifactRepository } from '../../../apps/finding-processing/src/persistence/artifact-repository';
+import { artifactFixtures } from '../../../apps/finding-processing/test/artifact-fixtures';
 import { createFindingRepository } from '../../../apps/finding-processing/src/persistence/finding-repository';
 import {
   findingFixture,
@@ -61,6 +63,7 @@ afterAll(async () => {
       const filter = { scanId: { $in: [scanId, otherScanId] } };
       const results = await Promise.allSettled([
         db.collection('findings').deleteMany(filter),
+        db.collection('artifacts').deleteMany(filter),
         db.collection('remediation_recommendations').deleteMany(filter),
         ...(userCreated ? [db.command({ dropUser: testUser })] : []),
       ]);
@@ -218,6 +221,200 @@ it('provisions the primary, scan, execution and recommendation lookup indexes', 
     expect.objectContaining({
       name: 'recommendation_finding_scan',
       key: { findingId: 1, scanId: 1, _id: 1 },
+    }),
+  ]);
+});
+
+it('persists both artifact types and enforces scan-scoped lookup, cursors and UUID uniqueness', async () => {
+  const repository = createArtifactRepository(processor);
+  const { snapshot, report, archive } = artifactFixtures(scanId);
+  const uploading = await repository.create(snapshot);
+  const other = await repository.create({ ...report, scanId: otherScanId });
+  expect(uploading).toMatchObject({ ...snapshot, status: 'UPLOADING' });
+  expect(uploading.validated).toBeUndefined();
+  expect(await repository.findById(scanId, uploading.artifactId)).toEqual(uploading);
+  expect(await repository.findById(scanId, other.artifactId)).toBeNull();
+  const scoped = await repository.listByExecution(scanId, snapshot.executionId);
+  expect(scoped).toEqual([uploading]);
+  expect(
+    await repository.listByExecution(scanId, snapshot.executionId, uploading.artifactId),
+  ).toEqual([]);
+  expect(await repository.listByScan(otherScanId)).toEqual([other]);
+  await expect(
+    repository.transition(otherScanId, uploading.artifactId, {
+      expected: 'UPLOADING',
+      next: 'VALIDATING',
+    }),
+  ).rejects.toMatchObject({ code: 'ARTIFACT_STATE_CONFLICT' });
+  await expect(repository.create({ ...report, executionId: { $ne: null } })).rejects.toMatchObject({
+    code: 'INVALID_ARTIFACT',
+  });
+
+  const db = processor.getClient().db();
+  const docs = db.collection<FixtureDocument>('artifacts');
+  await expect(docs.insertOne({ _id: uploading.artifactId, scanId })).rejects.toMatchObject({
+    code: 11000,
+  });
+
+  await repository.transition(scanId, uploading.artifactId, {
+    expected: 'UPLOADING',
+    next: 'VALIDATING',
+  });
+  const available = await repository.transition(scanId, uploading.artifactId, {
+    expected: 'VALIDATING',
+    next: 'AVAILABLE',
+    validated: archive,
+  });
+  expect(available).toMatchObject({
+    status: 'AVAILABLE',
+    validated: archive,
+    createdAt: uploading.createdAt,
+  });
+  await expect(
+    repository.transition(scanId, uploading.artifactId, {
+      expected: 'AVAILABLE',
+      next: 'EXPIRED',
+    }),
+  ).rejects.toMatchObject({ code: 'ARTIFACT_STATE_CONFLICT' });
+
+  await repository.transition(otherScanId, other.artifactId, {
+    expected: 'UPLOADING',
+    next: 'VALIDATING',
+  });
+  const { json } = artifactFixtures();
+  await expect(
+    repository.transition(otherScanId, other.artifactId, {
+      expected: 'VALIDATING',
+      next: 'AVAILABLE',
+      validated: { ...json, storage: archive.storage },
+    }),
+  ).rejects.toMatchObject({ code: 'DUPLICATE_ARTIFACT_STORAGE' });
+  await expect(
+    repository.transition(otherScanId, other.artifactId, {
+      expected: 'VALIDATING',
+      next: 'AVAILABLE',
+      validated: json,
+    }),
+  ).resolves.toMatchObject({ status: 'AVAILABLE', validated: json });
+  expect(await repository.findById(scanId, uploading.artifactId)).toEqual(available);
+});
+
+it('applies exactly one competing artifact transition and requires cleanup confirmation', async () => {
+  const repository = createArtifactRepository(processor);
+  const { report, json } = artifactFixtures(scanId);
+  const { artifactId } = await repository.create(report);
+  await repository.transition(scanId, artifactId, { expected: 'UPLOADING', next: 'VALIDATING' });
+  const results = await Promise.allSettled([
+    repository.transition(scanId, artifactId, {
+      expected: 'VALIDATING',
+      next: 'AVAILABLE',
+      validated: json,
+    }),
+    repository.transition(scanId, artifactId, {
+      expected: 'VALIDATING',
+      next: 'REJECTED',
+      failureCode: 'INVALID_CONTENT',
+    }),
+  ]);
+  const committed = results.filter((result) => result.status === 'fulfilled');
+  expect(committed).toHaveLength(1);
+  expect(results.filter((result) => result.status === 'rejected')).toEqual([
+    expect.objectContaining({
+      reason: expect.objectContaining({ code: 'ARTIFACT_STATE_CONFLICT' }),
+    }),
+  ]);
+  expect(await repository.findById(scanId, artifactId)).toEqual(committed[0].value);
+
+  const interrupted = await repository.create(report);
+  await repository.transition(scanId, interrupted.artifactId, {
+    expected: 'UPLOADING',
+    next: 'REJECTED',
+    failureCode: 'UPLOAD_INTERRUPTED',
+  });
+  await expect(
+    repository.transition(scanId, interrupted.artifactId, {
+      expected: 'REJECTED',
+      next: 'DELETED',
+    }),
+  ).rejects.toMatchObject({ code: 'INVALID_ARTIFACT_TRANSITION' });
+  const deleted = await repository.transition(scanId, interrupted.artifactId, {
+    expected: 'REJECTED',
+    next: 'DELETED',
+    binaryCleanupConfirmed: true,
+  });
+  expect(deleted.deletedAt).toEqual(deleted.updatedAt);
+  await expect(
+    repository.transition(scanId, interrupted.artifactId, {
+      expected: 'DELETED',
+      next: 'VALIDATING',
+    }),
+  ).rejects.toMatchObject({ code: 'INVALID_ARTIFACT_TRANSITION' });
+});
+
+it('expires due metadata and preserves snapshot provenance after confirmed cleanup', async () => {
+  if (!admin) throw new Error('Integration admin unavailable');
+  const { snapshot, archive } = artifactFixtures(scanId);
+  const _id = randomUUID();
+  const createdAt = new Date('2025-01-01');
+  const validatedAt = new Date('2025-01-02');
+  const expiresAt = new Date('2025-01-03');
+  const fixture = {
+    ...snapshot,
+    _id,
+    status: 'AVAILABLE',
+    validated: archive,
+    createdAt,
+    updatedAt: validatedAt,
+    validatedAt,
+    expiresAt,
+  };
+  await admin.getClient().db().collection<typeof fixture>('artifacts').insertOne(fixture);
+  const repository = createArtifactRepository(processor);
+  const expired = await repository.transition(scanId, _id, {
+    expected: 'AVAILABLE',
+    next: 'EXPIRED',
+  });
+  expect(expired).toMatchObject({ status: 'EXPIRED', validated: archive, expiresAt });
+  await expect(
+    repository.transition(scanId, _id, {
+      expected: 'EXPIRED',
+      next: 'DELETED',
+      binaryCleanupConfirmed: true,
+    }),
+  ).resolves.toMatchObject({ status: 'DELETED', validated: archive, validatedAt, expiresAt });
+});
+
+it('provisions artifact indexes and restricts the role to owned metadata collections', async () => {
+  if (!admin) throw new Error('Integration admin unavailable');
+  const db = processor.getClient().db();
+  const docs = db.collection('artifacts');
+  const { snapshot } = artifactFixtures(scanId);
+  const { artifactId } = await createArtifactRepository(processor).create(snapshot);
+  const filter = { scanId };
+  const denied = { code: 13 };
+  await expect(docs.deleteOne(filter)).rejects.toMatchObject(denied);
+  await expect(docs.createIndex({ never_created: 1 })).rejects.toMatchObject(denied);
+  await expect(
+    db.collection('scans').updateOne(filter, { $set: { snapshot: { artifactId } } }),
+  ).rejects.toMatchObject(denied);
+  for (const collection of ['artifacts.files', 'artifacts.chunks', 'execution_authorizations']) {
+    const forbidden = db.collection(collection);
+    await expect(forbidden.findOne(filter)).rejects.toMatchObject(denied);
+    await expect(forbidden.insertOne(filter)).rejects.toMatchObject(denied);
+  }
+  await expect(db.command({ usersInfo: 1 })).rejects.toMatchObject(denied);
+  await expect(admin.getClient().db().collection('artifacts').indexes()).resolves.toEqual([
+    expect.objectContaining({ name: '_id_', key: { _id: 1 } }),
+    expect.objectContaining({ name: 'artifact_scan', key: { scanId: 1, _id: 1 } }),
+    expect.objectContaining({
+      name: 'artifact_scan_execution',
+      key: { scanId: 1, executionId: 1, _id: 1 },
+    }),
+    expect.objectContaining({
+      name: 'artifact_gridfs_file_unique',
+      key: { 'validated.storage.fileId': 1 },
+      unique: true,
+      partialFilterExpression: { 'validated.storage.fileId': { $exists: true } },
     }),
   ]);
 });

@@ -22,7 +22,8 @@ async function provision() {
     const db = client.db('vio');
     const findings = 'findings';
     const recommendations = 'remediation_recommendations';
-    const collections = [findings, recommendations];
+    const artifacts = 'artifacts';
+    const collections = [findings, recommendations, artifacts];
     for (const name of collections) {
       try {
         await db.createCollection(name);
@@ -42,6 +43,17 @@ async function provision() {
       .collection(recommendations)
       .createIndex({ findingId: 1, scanId: 1, _id: 1 }, { name: 'recommendation_finding_scan' });
 
+    await db.collection(artifacts).createIndexes([
+      { key: { scanId: 1, _id: 1 }, name: 'artifact_scan' },
+      { key: { scanId: 1, executionId: 1, _id: 1 }, name: 'artifact_scan_execution' },
+      {
+        key: { 'validated.storage.fileId': 1 },
+        name: 'artifact_gridfs_file_unique',
+        unique: true,
+        partialFilterExpression: { 'validated.storage.fileId': { $exists: true } },
+      },
+    ]);
+
     const role = 'vio_finding_processing';
     const privileges = collections.map((collection) => ({
       resource: { db: 'vio', collection },
@@ -54,7 +66,7 @@ async function provision() {
         : { updateRole: role, privileges, roles: [] },
     );
     console.log(
-      'Verified finding and remediation collections, indexes and collection-scoped role.',
+      'Verified finding, remediation and artifact collections, indexes and collection-scoped role.',
     );
   } finally {
     await client.close();

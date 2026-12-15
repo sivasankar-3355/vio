@@ -51,3 +51,36 @@ The repository accepts a connected service database and exposes finding creation
 The future result validator must verify the execution, scan, scanner identity, and snapshot and artifact associations against authoritative records. Structural checks alone do not authorize access or submissions. No service, endpoint, ingestion, normalization, risk calculation or model invocation is started by this module.
 
 Run `npm run test:findings` for offline tests and `npm run test:findings:integration` after local provisioning for MongoDB tests.
+
+## Module 2.5 snapshot and artifact metadata
+
+Finding Processing owns `vio.artifacts`. Its strict schema stores a server-generated UUID `artifactId` as MongoDB `_id`, `scanId`, `executionId`, registered `workerType`, artifact `type`, lifecycle `status`, and creation and modification timestamps. It can also store validated binary metadata, validation and retention timestamps, a bounded failure code, and a deletion timestamp. The records contain metadata only. The trusted caller must independently resolve scan and execution associations before invoking the repository. Only checkout produces a `repository-snapshot`. The seven scanner worker types produce a `scanner-report`.
+
+A repository snapshot reuses `{ commitSha, artifactId }` as its identity. The snapshot description adds scan ID, checkout execution ID, the authorized canonical repository and creation time. The API Gateway derives the repository from the approved checkout and retains sole ownership of the authoritative scan binding. No separate snapshot collection is needed. Module 7 will verify the actual checkout, commit, artifact, and scan state before the API atomically binds the pair. A repeated identical binding is safe. A different pair cannot replace the authoritative snapshot.
+
+| Verified metadata | Requirements |
+| --- | --- |
+| Storage | Internal GridFS `fileId` as 24 lowercase hex characters representing a BSON ObjectId. Bucket is fixed to `artifacts` by the service. |
+| Integrity | `{ algorithm: 'sha256', digest }` with a 64-character lowercase hex digest of the stored bytes. The Git commit SHA is a separate identifier. |
+| Size | Nonnegative safe integers for actual stored bytes, and optionally validated expanded bytes and file count on archives. |
+| Repository snapshot | Full lowercase 40-hex Git commit, with `application/gzip` and `tar.gz` as the narrow metadata vocabulary supported here. |
+| Scanner report | `application/json` for a sanitized scanner report. |
+
+Only the metadata format is implemented. Module 7 confirms the archive format and determines streaming budgets, compressed and expanded limits, and file limits. Derive content type, size and SHA-256 independently after receiving the content. A caller's checksum or HTTP headers are only proposed values. Consumers can recalculate the digest. A matching checksum establishes integrity against the expected bytes. Checkout provenance and archive safety require independent checks.
+
+| Current state | Allowed next states |
+| --- | --- |
+| `UPLOADING` | `VALIDATING`, `REJECTED` |
+| `VALIDATING` | `AVAILABLE` with complete validated metadata, or `REJECTED` |
+| `AVAILABLE` | `EXPIRED` when the retention deadline has elapsed |
+| `REJECTED` | `DELETED` after confirmed binary cleanup |
+| `EXPIRED` | `DELETED` after confirmed binary cleanup |
+| `DELETED` | Terminal |
+
+Interrupted uploads first move to `REJECTED` with `UPLOAD_INTERRUPTED`. Other rejection reasons are `INTEGRITY_MISMATCH`, `INVALID_CONTENT`, and `SIZE_LIMIT_EXCEEDED`. The repository accepts fixed scan-scoped identifiers and conditional lifecycle changes. The atomic transition matches scan, artifact and expected state. Validation and storage metadata are written together once. After availability, only lifecycle and deletion timestamps can change through the repository, and only through their defined transitions. Collection-scoped MongoDB credentials with update access can still bypass application-level immutability.
+
+Future retrieval must require workload identity, token validity, audience, scan and approved execution associations, permitted retrieval action, requested snapshot binding, authoritative scan state, artifact availability and retention deadline, and authorization expiry. Finding Processing must reject expired artifacts even if a cleanup transition has yet to run. Metadata lookup itself does not authorize reads. Workers access the artifact interface through narrowly scoped job credentials and receive no direct MongoDB or GridFS access. Keep storage IDs and artifact contents out of dashboard payloads and logs.
+
+Treat snapshots and reports as untrusted and potentially sensitive. A snapshot may contain committed credentials. Sanitize reports before persistent storage, including removal of raw detected credentials. Future archive handling must restrict entries to repository-relative paths, reject path traversal, unsafe symlinks and hard links, restrict special filesystem entries, enforce compressed and expanded size limits and file counts, apply workspace quotas and bounded extraction time, and safely clean up isolated workspaces. Repository content must never execute as part of archive processing.
+
+Artifact retention is independent of authorization expiry. Cleanup must coordinate active uploads and consumers, referenced snapshots, interrupted and rejected uploads, orphaned GridFS files and chunks, and partial cleanup failures. GridFS separates file metadata and chunks linked by `files_id`; deleting an artifact metadata record would leave binary data behind. Module 7 must establish durable upload-to-file correlation so interrupted uploads are discoverable. Confirm that all required binary cleanup succeeded before changing state to `DELETED`; keep the metadata and finding provenance for historical references. Retention deadlines, cleanup scheduling, retry/reconciliation behavior, and active-consumer coordination remain deferred. See the [local provisioning and test guide](../../infrastructure/docker/mongodb/README.md#artifact-metadata-provisioning).
