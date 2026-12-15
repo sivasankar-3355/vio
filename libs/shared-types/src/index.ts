@@ -101,6 +101,7 @@ export const VULNERABILITY_SEVERITIES = Object.freeze([
 export type VulnerabilitySeverity = (typeof VULNERABILITY_SEVERITIES)[number];
 
 export type ExecutionId = string;
+export type WorkloadIdentity = string;
 
 /** A reference to load and independently verify before dispatch. */
 export interface ApprovedOperationReference {
@@ -113,7 +114,7 @@ export interface ExecutionAuthorization extends ApprovedOperationReference {
   readonly workerType: WorkerId;
   readonly repository: RepositoryIdentity;
   readonly snapshot?: SnapshotReference;
-  readonly requestingWorkload: string;
+  readonly requestingWorkload: WorkloadIdentity;
   readonly authorizedAt: Date;
   readonly expiresAt: Date;
   readonly idempotencyKey: string;
@@ -304,3 +305,6 @@ export interface RemediationRecommendation {
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
+
+export * from './audit';
+export * from './memory';

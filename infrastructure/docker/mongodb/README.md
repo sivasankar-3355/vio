@@ -114,3 +114,24 @@ The same `provision-findings.mjs` procedure creates `vio.artifacts` and extends 
 The future GridFS bucket name is service-controlled as `artifacts`. Its binary collections are `artifacts.files` and `artifacts.chunks`. The metadata role currently has zero access to either collection. Grant the service identity only collection-specific `find` and `insert` for retrieval and upload, and `remove` once controlled binary cleanup is implemented. Prepare GridFS collections and required indexes separately with administrator credentials. Neither workers nor agents receive database credentials. The API receives no new grants.
 
 `npm run test:findings` includes offline artifact schema and lifecycle tests. `npm run test:findings:integration` exercises real MongoDB metadata reads and writes, concurrent state transitions, storage-reference uniqueness, and denied collection and administrative operations. It uses temporary identities and isolated fixtures. All GridFS identifiers in the tests are synthetic. The suite performs zero GridFS operations.
+
+### Audit and memory metadata provisioning
+
+With the existing local MongoDB running, execute:
+
+```sh
+node infrastructure/docker/mongodb/provision-metadata.mjs
+npm run test:metadata
+npm run test:metadata:integration
+```
+
+The repeatable provisioning script uses the existing ignored local administrative configuration to create collections, indexes and collection-specific roles. It creates no permanent users and grants no new access to the API Gateway, agents or scanner workers.
+
+| Role | Collection | Runtime actions |
+| --- | --- | --- |
+| `vio_audit_writer` | `vio.audit_events` | `insert` |
+| `vio_memory_metadata` | `vio.memory_metadata` | `find`, `insert`, `update` |
+
+Each collection uses its built-in unique `_id` index for the application UUID. Audit adds partial scan and execution chronology indexes on `(scanId, recordedAt)` and `(executionId, recordedAt)` and partial trace and request correlation indexes. Memory adds `(scanId, status, _id)` for scan-scoped eligible listing and a partial unique index for associated semantic point IDs. Event-type, provenance and expiration indexes can be revisited when their query patterns are implemented. No automatic TTL deletion is configured. Privileged inspection and retention require separate access. MongoDB collection permissions enforce audit writer append-only access. Memory's field-level rules depend on the repository's explicit operations and can be bypassed by a compromised identity with direct collection update privileges.
+
+Ordinary tests run offline. The opt-in MongoDB tests create temporary accounts with the provisioned roles, verify permission denials and metadata behavior, and remove only their own records and accounts. The tests exercise metadata references without connecting to Qdrant or implementing actual semantic retrieval, workload authentication or prompt injection defenses.

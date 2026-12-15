@@ -33,3 +33,8 @@ Finding Processing owns runtime validation and persistence. See its [persistence
 `ArtifactId` is an opaque string to snapshot and finding consumers. The metadata repository generates lowercase UUID v4 IDs. The existing `SnapshotReference` shape is unchanged. `RepositorySnapshot` adds the scan, checkout execution, authorized repository identity, and creation timestamp to that reference. It describes an association for the API Gateway to verify and bind in Module 7.
 
 `ArtifactType`, `ArtifactStatus`, `ArtifactFailureCode`, `ArtifactChecksum`, and `ArtifactSize` describe metadata. Findings and snapshots contain no binary content or GridFS identifiers. Finding Processing owns the runtime schemas and storage representation. See its [snapshot and artifact documentation](../../apps/finding-processing/README.md#module-25-snapshot-and-artifact-metadata).
+
+### Audit and memory metadata
+
+- `WorkloadIdentity` names the existing string workload identity used by execution approvals. Audit contracts add event identifiers, the type-to-category mapping, producer and actor identities, bounded resource references, correlation, decisions and reason codes. Memory contracts add scan-associated metadata, provenance, untrusted classification, lifecycle and content integrity.
+- The types are browser-compatible and transport-neutral. The semantic point reference is for internal service contracts and is excluded from `MemoryMetadata`. MongoDB documents, provider credentials and raw content stay out of shared contracts. Runtime validation lives in the [Audit](../../apps/audit-service/README.md) and [Memory](../../apps/memory-service/README.md) persistence modules.

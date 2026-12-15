@@ -16,10 +16,18 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 2.3 | Complete | Separate execution authorization and state models, lifecycle validation, atomic claiming and collection permissions |
 | 2.4 | Complete | Security finding and remediation recommendation contracts, storage and collection permissions |
 | 2.5 | Complete | Repository snapshot association, artifact metadata lifecycle, and collection permissions |
-| 2.6 | Next | Pending |
+| 2.6 | Complete | Append-only audit events, scan-scoped memory metadata and collection permissions |
+| 2.7 | Next | Pending |
 | 3–17 | Pending | Scan lifecycle through end-to-end security testing and threat model validation |
 
-Module 1 and Modules 2.1–2.5 are complete. Module 2.6 is next and has not started.
+Module 1 and Modules 2.1–2.6 are complete. Module 2.7 is next and has not started.
+
+## Audit and memory metadata
+
+- Audit owns `vio.audit_events`. Its append-only writer accepts bounded security events with distinct producer and actor identity, optional scan and request or trace correlation, a safe decision and reason vocabulary, and separate occurrence and recording timestamps. The runtime role can only insert. Trusted workload identity, event delivery and failure policy will be implemented separately.
+- Memory owns `vio.memory_metadata`. It records untrusted scan-associated provenance, optional SHA-256 and semantic point references, and retention and lifecycle metadata. Scan-scoped eligible queries exclude quarantined and expired records, even before an expiry transition is recorded. Allowed transitions and one-time point attachment use conditional MongoDB updates. Deletion requires confirmation of content cleanup. The runtime role can only find, insert and update within the collection.
+- Provisioning ran twice against the same local database. All six live MongoDB tests passed, covering UUID uniqueness, atomic transitions, scan isolation, indexes and permission denials. The nine Module 2.5 regression tests and 48 new offline tests passed. Uncached workspace verification passed formatting, lint, type checks, tests and all 11 builds. The npm audit gate reported eight low and four moderate development advisories and no high or critical findings.
+- Both service directories remain outside the Nx project graph. No runnable services, workload authentication, audit delivery, Qdrant operations, embeddings or cleanup were added. Architecture v1.0 is unchanged. See the [Audit model](apps/audit-service/README.md#module-26-audit-persistence), [Memory model](apps/memory-service/README.md#module-26-memory-metadata) and [provisioning guide](infrastructure/docker/mongodb/README.md#audit-and-memory-metadata-provisioning).
 
 ## Repository snapshots and artifact metadata
 
