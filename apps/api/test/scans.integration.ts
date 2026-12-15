@@ -4,10 +4,12 @@ import { connectDatabase, parseDatabaseConfig, type DatabaseConnection } from '@
 import dotenv from 'dotenv';
 import { mongo } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseEnvironment } from '../src/config/env';
 import { createLogger } from '../src/config/logger';
 import { buildScanScope } from '../src/scans/scan-policy';
 import { createScanRepository, type ScanRepository } from '../src/scans/scan-repository';
 import { createScanService } from '../src/scans/scan-service';
+import { startGateway } from '../src/server';
 
 const endpoint = 'mongodb://127.0.0.1:27017';
 const uri = new URL(endpoint);
@@ -72,6 +74,64 @@ async function insertFixture() {
 }
 
 describe('authoritative scans in local MongoDB', () => {
+  it('serves scan creation over HTTP with the restricted API identity', async () => {
+    const { database, admin } = requireConnections();
+    const collection = database.collection<{ _id: string }>('scans');
+    const name = `http-${randomUUID()}`;
+    const canonicalUrl = `https://github.com/vio-test/${name}`;
+    const filter = { 'repository.canonicalUrl': canonicalUrl };
+    const request = { repositoryUrl: `${canonicalUrl}.git` };
+    const config = { ...parseEnvironment({ MONGODB_URI: uri.href }), PORT: 0 };
+    const gateway = await startGateway(
+      config,
+      createLogger('silent'),
+      new AbortController().signal,
+    );
+    try {
+      const address = gateway.server.address();
+      if (!address || typeof address === 'string') throw new Error('No HTTP listener');
+      const post = (body: unknown) =>
+        fetch(`http://127.0.0.1:${address.port}/api/v1/scans`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      expect((await post({ ...request, allowedActions: ['other'] })).status).toBe(400);
+      expect(await collection.findOne(filter)).toBeNull();
+
+      const createdIds = new Set<string>();
+      for (let index = 0; index < 2; index += 1) {
+        const response = await post(request);
+        expect(response.status).toBe(201);
+        const stored = await collection.find(filter).limit(3).toArray();
+        expect(stored).toHaveLength(index + 1);
+        const added = stored.find(({ _id }) => !createdIds.has(_id));
+        if (!added) throw new Error('Expected a newly persisted scan');
+        createdIds.add(added._id);
+        const scan = await repository.findById(added._id);
+        expect(await response.json()).toEqual({
+          scanId: scan.scanId,
+          repositoryUrl: canonicalUrl,
+          status: 'ACCEPTED',
+          createdAt: scan.createdAt.toISOString(),
+        });
+        expect(scan).toEqual({
+          scanId: scan.scanId,
+          ...buildScanScope(request),
+          status: 'ACCEPTED',
+          createdAt: scan.createdAt,
+          updatedAt: scan.createdAt,
+        });
+      }
+    } finally {
+      try {
+        await gateway.shutdown();
+      } finally {
+        await admin.db('vio').collection('scans').deleteMany(filter);
+      }
+    }
+  });
+
   it('persists canonical scope and returns the same record through a separate connection', async () => {
     const scan = await createScanService(repository).create(input);
     fixtureIds.push(scan.scanId);

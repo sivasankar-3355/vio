@@ -1,9 +1,12 @@
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { connectDatabase, type DatabaseConnection } from '@vio/database';
 import type { Logger } from 'pino';
 import { createApp } from './app';
 import type { ApiConfig } from './config/env';
+import { createScanRouter } from './routes/scans';
+import { createScanRepository } from './scans/scan-repository';
+import { createScanService } from './scans/scan-service';
 
 const shutdownTimeoutMs = 10_000;
 
@@ -14,22 +17,24 @@ export async function startGateway(
   connect: (
     config: ApiConfig['database'],
     logger: Logger,
-  ) => Promise<Pick<DatabaseConnection, 'isReady' | 'close'>> = connectDatabase,
+  ) => Promise<DatabaseConnection> = connectDatabase,
 ) {
   signal.throwIfAborted();
   let draining = false;
   let stopping: Promise<void> | undefined;
-  const server = createServer(
-    createApp({
-      config,
-      logger,
-      isReady: async () => !draining && (await database.isReady()) && !draining,
-    }),
-  );
-
   const database = await connect(config.database, logger);
+  let server: Server;
   try {
     signal.throwIfAborted();
+    const scans = createScanService(createScanRepository(database.connection));
+    server = createServer(
+      createApp({
+        config,
+        logger,
+        isReady: async () => !draining && (await database.isReady()) && !draining,
+        apiRouter: createScanRouter(scans),
+      }),
+    );
     const listening = once(server, 'listening');
     server.listen(config.PORT, config.HOST);
     await listening;

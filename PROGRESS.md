@@ -18,9 +18,16 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 2.5 | Complete | Repository snapshot association, artifact metadata lifecycle, and collection permissions |
 | 2.6 | Complete | Append-only audit events, scan-scoped memory metadata and collection permissions |
 | 2.7 | Complete | Consolidated database provisioning, strict BSON validators, index and role verification |
-| 3–17 | Pending | Scan lifecycle through end-to-end security testing and threat model validation |
+| 3.1 | Complete | Local scan creation endpoint and authoritative scope persistence |
+| 3.2–17 | Pending | Remaining scan lifecycle work through end-to-end security testing and threat model validation |
 
-Module 1 and Module 2 are complete. Module 3 is next and has not started.
+Module 1 and Module 2 are complete. Module 3.1 is complete. Module 3.2 has not started.
+
+## Scan creation and authoritative scope
+
+- `POST /api/v1/scans` accepts a JSON object containing only `repositoryUrl`. It reuses the existing GitHub URL validator, scan service and restricted MongoDB repository. Each accepted request creates a distinct UUID-backed record with a canonical repository identity, the eight registered maximum-scope operations and server timestamps. The response is `201 Created` with `scanId`, `repositoryUrl`, `status` and `createdAt`. The initial `ACCEPTED` state follows Architecture v1.0 and the existing schema.
+- The endpoint runs behind existing request ID, logging, Helmet, CORS, body limit, rate limit and error middleware. The default process-local limit is 120 requests per IP per minute. Local loopback access remains the deployment boundary. Repository visibility, checkout SSRF protection, scan quotas and public access controls remain deferred. Scan creation ends at persistence. Authorized initiation, checkout, worker execution and snapshot binding remain disabled.
+- All 156 offline API tests passed, including 30 new HTTP cases. All six live scan integration tests passed, including the HTTP-to-MongoDB path with the restricted API account. All 18 Module 2.7 live regression tests passed. Uncached workspace verification passed formatting, lint, type checks, tests and all 11 builds. The dependency audit gate passed with eight low and four moderate development advisories. Architecture v1.0 is unchanged.
 
 ## Database indexes, access controls and validation
 

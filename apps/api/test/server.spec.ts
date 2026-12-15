@@ -1,4 +1,5 @@
 import { DatabaseConnectionError } from '@vio/database';
+import mongoose from 'mongoose';
 import { describe, expect, it, vi } from 'vitest';
 import { parseEnvironment } from '../src/config/env';
 import { createLogger } from '../src/config/logger';
@@ -19,20 +20,26 @@ describe('API Gateway database lifecycle', () => {
   it('closes the database when shutdown is signaled during initialization', async () => {
     const controller = new AbortController();
     const close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const connection = mongoose.createConnection();
     const connect = vi.fn().mockImplementation(() => {
       controller.abort();
-      return Promise.resolve({ isReady: vi.fn(), close });
+      return Promise.resolve({ isReady: vi.fn(), close, connection });
     });
-    await expect(startGateway(config, logger, controller.signal, connect)).rejects.toThrow(
-      expect.objectContaining({ name: 'AbortError' }),
-    );
-    expect(close).toHaveBeenCalledOnce();
+    try {
+      await expect(startGateway(config, logger, controller.signal, connect)).rejects.toThrow(
+        expect.objectContaining({ name: 'AbortError' }),
+      );
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      await connection.destroy();
+    }
   });
 
   it('serves database readiness separately from liveness and closes the database after HTTP', async () => {
     const isReady = vi.fn().mockResolvedValue(true);
-    const close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const connect = vi.fn().mockResolvedValue({ isReady, close });
+    const connection = mongoose.createConnection();
+    const close = vi.fn(() => connection.destroy());
+    const connect = vi.fn().mockResolvedValue({ isReady, close, connection });
     const gateway = await startGateway(config, logger, new AbortController().signal, connect);
     expect(connect).toHaveBeenCalledWith(config.database, logger);
     try {
@@ -50,6 +57,7 @@ describe('API Gateway database lifecycle', () => {
       expect((await fetch(base + '/health/ready')).status).toBe(200);
       close.mockImplementation(async () => {
         expect(gateway.server.listening).toBe(false);
+        await connection.destroy();
       });
       const stopping = gateway.shutdown();
       expect(gateway.shutdown()).toBe(stopping);

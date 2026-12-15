@@ -17,10 +17,10 @@ apps/api/
 │   ├── app.ts              # Express factory and middleware composition
 │   ├── main.ts             # Configuration, HTTP listener, and shutdown
 │   ├── config/             # Environment schema and structured logging
-│   ├── controllers/        # Health responses
+│   ├── controllers/        # Health and scan creation responses
 │   ├── errors/             # Application error contract
 │   ├── middleware/         # Request validation and error responses
-│   ├── routes/             # Health routing
+│   ├── routes/             # Health and versioned scan routing
 │   ├── scans/              # Internal scan policy, persistence and creation
 │   └── validators/         # GitHub repository URL parsing
 └── test/                   # Offline tests and opt-in MongoDB integration tests
@@ -84,6 +84,43 @@ Health responses disable caching. Readiness returns only the health status when 
 
 The validator rejects credentials, non-default and ambiguous port spellings, alternate hosts, additional path segments, queries, fragments, encoded paths, traversal, and malformed input. It performs no network access, DNS resolution, or Git commands. Format validation leaves repository existence and visibility unverified. Checkout must still enforce SSRF protection, safe redirect handling, and safe Git execution.
 
+## Create a scan record
+
+`POST /api/v1/scans` accepts an `application/json` object with exactly one field, `repositoryUrl`. The field must be a nonempty string of at most 200 characters and match the GitHub URL rules above. Extra fields, caller-supplied scope or timestamps, arrays, and query parameters are rejected. The controller passes the validated body to the scan service. The repository constructs the MongoDB document from server-owned fields, preventing mass assignment.
+
+```sh
+curl -i http://127.0.0.1:3000/api/v1/scans \
+  -H 'Content-Type: application/json' \
+  -d '{"repositoryUrl":"https://github.com/company/payment-service.git"}'
+```
+
+After MongoDB acknowledges the insert, the API returns `201 Created` with the server-generated scan ID, canonical repository URL, initial lifecycle status, and UTC creation timestamp. An example response follows.
+
+```json
+{
+  "scanId": "79db5800-f0e2-4e01-aed6-01e6b1ca1434",
+  "repositoryUrl": "https://github.com/company/payment-service",
+  "status": "ACCEPTED",
+  "createdAt": "2026-12-15T10:00:00.000Z"
+}
+```
+
+`ACCEPTED` is the Architecture v1.0 state for a persisted scan awaiting initiation. This request ends at persistence. Orchestrator invocation, checkout, queues, and scanner execution require later modules and their workload identity and authorization controls.
+
+| HTTP status | Error codes |
+| --- | --- |
+| `400` | `VALIDATION_ERROR` for invalid request shape, `INVALID_REPOSITORY_URL` for an unsupported URL, or `MALFORMED_JSON` for invalid JSON |
+| `409` | `DUPLICATE_SCAN_ID` for a generated identifier collision |
+| `413` | `PAYLOAD_TOO_LARGE` above the configured JSON byte limit |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` or `UNSUPPORTED_BODY_ENCODING` |
+| `429` | `RATE_LIMIT_EXCEEDED` |
+| `503` | `SCAN_STORAGE_ERROR` when scan storage fails |
+| `500` | `INTERNAL_ERROR` for unexpected errors outside the handled storage path |
+
+Errors use the `{ "error": { "code": "...", "message": "...", "requestId": "..." } }` envelope. Responses and operational logs omit raw exceptions, request bodies and credentials.
+
+Each accepted request creates a distinct record, even for the same repository. The default limit is 120 requests per direct peer IP per minute, with a 100 KB JSON body limit. Request rate limiting provides process-local throttling. Scan admission, storage and execution quotas, and distributed abuse controls remain deferred. Keep this endpoint on trusted loopback access and require appropriate access and abuse controls before any public exposure.
+
 ## Internal scan records
 
 Use `createScanService(repository).create({ repositoryUrl })` within the API Gateway. A strict schema rejects extra fields. The service validates and canonicalizes the URL, derives the fixed scope, and generates a lowercase UUID v4 with Node's `randomUUID()`. The repository validates lookup IDs, initial scope, and transition input again before executing explicit queries.
@@ -123,6 +160,6 @@ Run `npx nx test api` for offline tests. The [MongoDB guide](../../infrastructur
 
 ### Versioned API conventions
 
-`/api/v1` is reserved for the future application API. Planned routes include `POST /api/v1/scans` for scan initiation, `GET /api/v1/scans` and `GET /api/v1/scans/:scanId` for history and progress, and `GET /api/v1/scans/:scanId/findings` for per-scan findings. These paths currently return the standard `404` for application requests.
+`/api/v1` serves scan creation. Planned routes include `GET /api/v1/scans` and `GET /api/v1/scans/:scanId` for history and progress, and `GET /api/v1/scans/:scanId/findings` for per-scan findings. These GET requests currently return the standard `404`.
 
 The gateway is for trusted local access in this module. Workload identity, OPA enforcement, authorized Orchestrator calls, other application schemas, and scan execution are deferred to their assigned modules.

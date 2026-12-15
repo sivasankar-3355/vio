@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { AppError } from '../errors/app-error';
 import { parseGitHubRepositoryUrl } from '../validators/repository-url';
 
-const scanRequest = z.strictObject({ repositoryUrl: z.string() });
+export const scanCreationInput = z.strictObject({ repositoryUrl: z.string() });
 
 export function buildScanScope(input: unknown): ScanScope {
-  const request = scanRequest.safeParse(input);
+  const request = scanCreationInput.safeParse(input);
   if (!request.success) {
     throw new AppError(400, 'INVALID_SCAN_INPUT', 'Expected only a repository URL');
   }
