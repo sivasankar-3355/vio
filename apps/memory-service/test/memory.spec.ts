@@ -96,11 +96,14 @@ describe('memory metadata contracts', () => {
 
     await expect(repository.listEligible(scanId)).resolves.toEqual([]);
     const dateMatcher: unknown = expect.any(Date);
-    expect(find).toHaveBeenCalledWith({
-      scanId,
-      status: 'ACTIVE',
-      $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: dateMatcher } }],
-    });
+    expect(find).toHaveBeenCalledWith(
+      {
+        scanId,
+        status: 'ACTIVE',
+        $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: dateMatcher } }],
+      },
+      { maxTimeMS: 5000 },
+    );
     await expect(
       repository.attachStorage(scanId, memoryId, {
         provider: 'qdrant',

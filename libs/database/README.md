@@ -7,7 +7,7 @@
 | `MONGODB_URI` | Required | MongoDB or MongoDB SRV URI with a username and password |
 | `MONGODB_MAX_POOL_SIZE` | 5 | Integer from 1 to 50 |
 | `MONGODB_MIN_POOL_SIZE` | 0 | Integer from 0 to the configured maximum |
-| `MONGODB_SERVER_SELECTION_TIMEOUT_MS` | 5000 | Integer from 100 to 30000 |
+| `MONGODB_SERVER_SELECTION_TIMEOUT_MS` | 5000 | Integer from 100 to 30000. Also bounds the connection pool checkout wait. |
 | `MONGODB_CONNECT_TIMEOUT_MS` | 5000 | Integer from 100 to 30000 |
 | `MONGODB_SOCKET_TIMEOUT_MS` | 10000 | Integer from 100 to 60000 |
 

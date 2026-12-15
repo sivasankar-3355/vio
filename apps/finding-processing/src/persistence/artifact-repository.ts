@@ -47,7 +47,9 @@ export function createArtifactRepository(connection: Pick<Connection, 'db'>) {
     if (after !== undefined) requireIds(after);
     try {
       const filter = after === undefined ? association : { ...association, _id: { $gt: after } };
-      return (await artifacts.find(filter).sort({ _id: 1 }).limit(50).toArray()).map(toArtifact);
+      return (
+        await artifacts.find(filter, { maxTimeMS: 5000 }).sort({ _id: 1 }).limit(50).toArray()
+      ).map(toArtifact);
     } catch {
       throw storageError();
     }

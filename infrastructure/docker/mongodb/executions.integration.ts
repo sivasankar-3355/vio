@@ -73,7 +73,7 @@ beforeAll(async () => {
     }
   } catch {
     throw new Error(
-      'Execution integration setup failed. Start local MongoDB and run provision-executions.mjs first.',
+      'Execution integration setup failed. Start local MongoDB and run provision-database.mjs first.',
     );
   }
 });
@@ -108,7 +108,11 @@ it('persists approval, enforces execution UUID uniqueness and exposes the expect
   ).resolves.toEqual(approved);
   const approvalDocs = tool.getClient().db().collection<FixtureApproval>(authorizationCollection);
   await expect(
-    approvalDocs.insertOne({ _id: approved.executionId, scanId, idempotencyKey: 'duplicate-id' }),
+    approvalDocs.insertOne({
+      ...checkout,
+      _id: approved.executionId,
+      idempotencyKey: 'duplicate-id',
+    }),
   ).rejects.toMatchObject({ code: 11000 });
   const db = admin?.getClient().db();
   expect(await db?.collection(authorizationCollection).indexes()).toEqual([
@@ -177,8 +181,15 @@ it('creates state once and allows one of two independent clients to claim it', a
   expect(claimed?.completedAt).toBeUndefined();
   expect(claimed?.startedAt).toBeUndefined();
   expect(await second.ensureQueued(id)).toEqual(claimed);
-  const stateDocs = dispatcher.getClient().db().collection<{ _id: string }>(stateCollection);
-  await expect(stateDocs.insertOne({ _id: id })).rejects.toMatchObject({ code: 11000 });
+  const stateDocs = dispatcher.getClient().db().collection<{
+    _id: string;
+    status: string;
+    attemptCount: number;
+    updatedAt: Date;
+  }>(stateCollection);
+  await expect(
+    stateDocs.insertOne({ _id: id, status: 'QUEUED', attemptCount: 0, updatedAt: new Date() }),
+  ).rejects.toMatchObject({ code: 11000 });
 });
 
 it('isolates collection writes and denies removals and administrative operations', async () => {
@@ -192,7 +203,12 @@ it('isolates collection writes and denies removals and administrative operations
   const toolAuth = toolDb.collection<FixtureApproval>(authorizationCollection);
   const dispatcherAuth = dispatcherDb.collection<FixtureApproval>(authorizationCollection);
   const toolState = toolDb.collection<{ _id: string }>(stateCollection);
-  const dispatcherState = dispatcherDb.collection<{ _id: string }>(stateCollection);
+  const dispatcherState = dispatcherDb.collection<{
+    _id: string;
+    status: string;
+    attemptCount: number;
+    updatedAt: Date;
+  }>(stateCollection);
   await expect(dispatcherAuth.findOne(filter)).resolves.toMatchObject(filter);
   await createExecutionStateRepository(dispatcher).ensureQueued(approved.executionId);
   await expect(

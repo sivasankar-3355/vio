@@ -1,0 +1,341 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import dotenv from 'dotenv';
+import mongoose from 'mongoose';
+import { SCAN_ACTION_IDS } from '@vio/shared-types';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { artifactFixtures } from '../../../apps/finding-processing/test/artifact-fixtures';
+import {
+  findingFixture,
+  recommendationFixture,
+} from '../../../apps/finding-processing/test/fixtures';
+import { provisionDatabase, roles } from './database-provisioning.mjs';
+import { validators } from './database-validators.mjs';
+
+const databaseName = 'vio_test_database_' + randomBytes(10).toString('hex');
+const adminClients = [];
+const runtimeClients = [];
+const dbByRole = new Map();
+let admin;
+const connect = async (username, password, authSource, clients) => {
+  const client = new mongoose.mongo.MongoClient('mongodb://127.0.0.1:27017', {
+    auth: { username, password },
+    authSource,
+    maxPoolSize: 2,
+    serverSelectionTimeoutMS: 3000,
+    connectTimeoutMS: 3000,
+    socketTimeoutMS: 5000,
+  });
+  clients.push(client);
+  await client.connect();
+  return client.db(databaseName);
+};
+
+function safeSetupError(error) {
+  const detail =
+    error instanceof mongoose.mongo.MongoServerError
+      ? 'MongoDB code ' + error.code
+      : 'check provisioning and loopback connectivity';
+  return new Error('Isolated MongoDB test setup failed (' + detail + ').');
+}
+
+beforeAll(async () => {
+  const env = dotenv.parse(readFileSync(new URL('.env', import.meta.url)));
+  if (!env.MONGO_INITDB_ROOT_USERNAME || !env.MONGO_INITDB_ROOT_PASSWORD) {
+    throw new Error('Local MongoDB administrative configuration is missing');
+  }
+  try {
+    admin = await connect(
+      env.MONGO_INITDB_ROOT_USERNAME,
+      env.MONGO_INITDB_ROOT_PASSWORD,
+      'admin',
+      adminClients,
+    );
+    await provisionDatabase(admin);
+    const apiPassword = randomBytes(32).toString('hex');
+    await provisionDatabase(admin, { username: 'runtime_api', password: apiPassword });
+    await provisionDatabase(admin, { username: 'runtime_api' });
+    for (const role of Object.keys(roles)) {
+      const api = role === 'vio_api_scans';
+      const username = api ? 'runtime_api' : 'runtime_' + role;
+      const password = api ? apiPassword : randomBytes(32).toString('hex');
+      if (!api) await admin.command({ createUser: username, pwd: password, roles: [role] });
+      dbByRole.set(role, await connect(username, password, databaseName, runtimeClients));
+    }
+  } catch (error) {
+    throw safeSetupError(error);
+  }
+}, 15000);
+
+afterAll(async () => {
+  try {
+    await Promise.all(runtimeClients.map((client) => client.close()));
+    if (admin) {
+      // The name is generated for this run, and no fixtures touch vio.
+      await admin.command({ dropAllUsersFromDatabase: 1 });
+      await admin.command({ dropAllRolesFromDatabase: 1 });
+      await admin.dropDatabase();
+    }
+  } finally {
+    await Promise.all(adminClients.map((client) => client.close()));
+  }
+}, 15000);
+
+const apiRole = 'vio_api_scans';
+const toolRole = 'vio_tool_gateway_execution';
+const dispatcherRole = 'vio_worker_dispatcher_execution';
+const findingRole = 'vio_finding_processing';
+const auditRole = 'vio_audit_writer';
+const memoryRole = 'vio_memory_metadata';
+const now = new Date();
+const timestamps = { createdAt: now, updatedAt: now };
+const scanId = randomUUID();
+const executionId = randomUUID();
+const findingId = randomUUID();
+const repository = {
+  canonicalUrl: 'https://github.com/vio-test/demo',
+  owner: 'vio-test',
+  repository: 'demo',
+};
+const { snapshot, archive } = artifactFixtures(scanId, executionId);
+
+const fixtures = {
+  scans: [
+    apiRole,
+    {
+      _id: scanId,
+      ...timestamps,
+      repository,
+      allowedActions: [...SCAN_ACTION_IDS],
+      status: 'ACCEPTED',
+    },
+  ],
+  execution_authorizations: [
+    toolRole,
+    {
+      _id: executionId,
+      scanId,
+      repository,
+      action: 'repository-checkout',
+      workerType: 'repository-checkout',
+      requestingWorkload: 'orchestrator',
+      authorizedAt: now,
+      expiresAt: new Date(now.getTime() + 60_000),
+      idempotencyKey: 'fixture-one',
+    },
+  ],
+  execution_states: [
+    dispatcherRole,
+    { _id: executionId, status: 'QUEUED', attemptCount: 0, updatedAt: now },
+  ],
+  findings: [
+    findingRole,
+    { ...findingFixture(scanId, executionId), _id: findingId, ...timestamps },
+  ],
+  remediation_recommendations: [
+    findingRole,
+    { ...recommendationFixture(scanId, findingId), _id: randomUUID(), ...timestamps },
+  ],
+  artifacts: [
+    findingRole,
+    {
+      ...snapshot,
+      ...timestamps,
+      _id: randomUUID(),
+      status: 'AVAILABLE',
+      validated: archive,
+      validatedAt: now,
+    },
+  ],
+  audit_events: [
+    auditRole,
+    {
+      _id: randomUUID(),
+      scanId,
+      type: 'scan.lifecycle',
+      category: 'scan-lifecycle',
+      schemaVersion: 1,
+      producer: { component: 'api', workloadId: 'api' },
+      action: 'transition-scan',
+      occurredAt: now,
+      recordedAt: now,
+    },
+  ],
+  memory_metadata: [
+    memoryRole,
+    {
+      _id: randomUUID(),
+      scanId,
+      provenance: { type: 'agent-summary', workloadId: 'orchestrator' },
+      trust: 'UNTRUSTED',
+      status: 'ACTIVE',
+      ...timestamps,
+      contentHash: { algorithm: 'sha256', digest: 'd'.repeat(64) },
+    },
+  ],
+};
+
+const collection = (role, name) => dbByRole.get(role).collection(name);
+const denied = { code: 13 };
+const invalid = { code: 121 };
+
+it('accepts valid BSON under the six runtime roles and enforces all eight primary indexes', async () => {
+  for (const [name, [role, fixture]] of Object.entries(fixtures)) {
+    const records = collection(role, name);
+    await expect(records.insertOne(fixture)).resolves.toMatchObject({ insertedId: fixture._id });
+    await expect(records.insertOne(fixture)).rejects.toMatchObject({ code: 11000 });
+  }
+  const scan = fixtures.scans[1];
+  await expect(
+    collection(apiRole, 'scans').updateOne(
+      { _id: scanId },
+      { $set: { status: 'INITIALIZING', startedAt: now } },
+    ),
+  ).resolves.toMatchObject({ modifiedCount: 1 });
+  await expect(
+    collection(dispatcherRole, 'execution_authorizations').findOne({ _id: executionId }),
+  ).resolves.toEqual(fixtures.execution_authorizations[1]);
+  await expect(
+    collection(dispatcherRole, 'execution_states').updateOne(
+      { _id: executionId },
+      { $set: { status: 'DISPATCHING', claimedAt: now, attemptCount: 1 } },
+    ),
+  ).resolves.toMatchObject({ modifiedCount: 1 });
+  await expect(collection(apiRole, 'scans').findOne({ _id: scanId })).resolves.toMatchObject({
+    repository: scan.repository,
+  });
+  await provisionDatabase(admin);
+  expect(
+    (await admin.listCollections({}, { nameOnly: true }).toArray()).map(({ name }) => name).sort(),
+  ).toEqual(Object.keys(validators).sort());
+});
+
+const invalidFields = {
+  scans: { status: 'DONE', createdAt: now.toISOString(), allowedActions: ['dast'] },
+  execution_authorizations: { scanId: { $ne: null }, workerType: 'sast', expiresAt: now },
+  execution_states: { status: 'DONE', attemptCount: 1.5 },
+  findings: { executionId: 'bad-id', fingerprint: 'x'.repeat(64), location: { kind: 'source' } },
+  remediation_recommendations: { findingId: [findingId], recommendation: 'x'.repeat(8193) },
+  artifacts: {
+    scanId: 'bad-id',
+    validated: { ...archive, checksum: { algorithm: 'sha256', digest: '0' } },
+  },
+  audit_events: {
+    category: 'memory',
+    correlation: { traceId: 'invalid' },
+    rawToken: 'synthetic-rejected-field',
+  },
+  memory_metadata: {
+    status: 'ARCHIVED',
+    scanId: { $gt: '' },
+    contentHash: { algorithm: 'md5', digest: '0' },
+  },
+};
+
+it.each(Object.entries(fixtures))(
+  'rejects invalid direct driver inserts in %s with code 121',
+  async (name, [role, fixture]) => {
+    const records = collection(role, name);
+    await expect(records.insertOne({ _id: randomUUID() })).rejects.toMatchObject(invalid);
+    await expect(
+      records.insertOne({ ...fixture, _id: new mongoose.mongo.ObjectId() }),
+    ).rejects.toMatchObject(invalid);
+    for (const [field, value] of Object.entries(invalidFields[name])) {
+      await expect(
+        records.insertOne({ ...fixture, _id: randomUUID(), [field]: value }),
+      ).rejects.toMatchObject(invalid);
+    }
+  },
+);
+
+it('rejects unauthorized cross-collection and append-only writes with code 13', async () => {
+  const restrictions = [
+    [toolRole, 'scans'],
+    [toolRole, 'execution_authorizations'],
+    [toolRole, 'execution_states'],
+    [dispatcherRole, 'scans'],
+    [dispatcherRole, 'execution_authorizations'],
+    [findingRole, 'scans'],
+    [findingRole, 'execution_authorizations'],
+    [auditRole, 'audit_events'],
+    [memoryRole, 'scans'],
+    [memoryRole, 'execution_authorizations'],
+    [memoryRole, 'audit_events'],
+  ];
+  for (const [role, name] of restrictions) {
+    await expect(
+      collection(role, name).updateOne(
+        { _id: fixtures[name][1]._id },
+        { $set: { sentinel: true } },
+      ),
+    ).rejects.toMatchObject(denied);
+  }
+  await expect(
+    collection(auditRole, 'audit_events').deleteOne({ _id: fixtures.audit_events[1]._id }),
+  ).rejects.toMatchObject(denied);
+  await expect(
+    collection(auditRole, 'audit_events').findOne({ _id: fixtures.audit_events[1]._id }),
+  ).rejects.toMatchObject(denied);
+  await expect(
+    collection(findingRole, 'artifacts.files').findOne({ _id: randomUUID() }),
+  ).rejects.toMatchObject(denied);
+  await expect(
+    collection(findingRole, 'artifacts.chunks').insertOne({ _id: randomUUID() }),
+  ).rejects.toMatchObject(denied);
+});
+
+it.each(Object.entries(roles))(
+  '%s is denied administrative commands and validation bypass',
+  async (role, grants) => {
+    const target = Object.keys(grants).find((name) => grants[name].includes('insert'));
+    const db = dbByRole.get(role);
+    const commands = [
+      { createUser: 'unauthorized_user', pwd: randomBytes(32).toString('hex'), roles: ['dbOwner'] },
+      { updateRole: role, roles: ['dbOwner'] },
+      { create: 'unexpected_collection' },
+      { drop: target },
+      { dropDatabase: 1 },
+      { createIndexes: target, indexes: [{ key: { sentinel: 1 }, name: 'unauthorized_index' }] },
+      { collMod: target, validationLevel: 'off' },
+    ];
+    for (const command of commands) await expect(db.command(command)).rejects.toMatchObject(denied);
+    await expect(
+      db.collection(target).insertOne({ _id: randomUUID() }, { bypassDocumentValidation: true }),
+    ).rejects.toMatchObject(denied);
+  },
+);
+
+it('rejects incompatible existing records and preserves them for explicit review', async () => {
+  const _id = randomUUID();
+  const scans = admin.collection('scans');
+  try {
+    await scans.insertOne({ _id }, { bypassDocumentValidation: true });
+    await expect(provisionDatabase(admin)).rejects.toThrow(
+      'Incompatible existing document in scans',
+    );
+    await expect(scans.findOne({ _id })).resolves.toEqual({ _id });
+  } finally {
+    await scans.deleteOne({ _id });
+  }
+});
+
+it('reports conflicting definitions without reconciling them silently', async () => {
+  const role = memoryRole;
+  await admin.command({ updateRole: role, privileges: [], roles: [] });
+  try {
+    await expect(provisionDatabase(admin)).rejects.toThrow('Role definition conflict on ' + role);
+    const result = await admin.command({ rolesInfo: role, showPrivileges: true });
+    expect(result.roles[0].privileges).toEqual([]);
+  } finally {
+    await admin.command({
+      updateRole: role,
+      privileges: [
+        {
+          resource: { db: databaseName, collection: 'memory_metadata' },
+          actions: roles[role].memory_metadata,
+        },
+      ],
+      roles: [],
+    });
+  }
+});

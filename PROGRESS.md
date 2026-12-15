@@ -17,10 +17,18 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 2.4 | Complete | Security finding and remediation recommendation contracts, storage and collection permissions |
 | 2.5 | Complete | Repository snapshot association, artifact metadata lifecycle, and collection permissions |
 | 2.6 | Complete | Append-only audit events, scan-scoped memory metadata and collection permissions |
-| 2.7 | Next | Pending |
+| 2.7 | Complete | Consolidated database provisioning, strict BSON validators, index and role verification |
 | 3–17 | Pending | Scan lifecycle through end-to-end security testing and threat model validation |
 
-Module 1 and Modules 2.1–2.6 are complete. Module 2.7 is next and has not started.
+Module 1 and Module 2 are complete. Module 3 is next and has not started.
+
+## Database indexes, access controls and validation
+
+- A single loopback administrator command verifies or provisions eight collections, strict MongoDB BSON validators, 13 secondary indexes, six collection-specific roles and the dedicated API account. It checks existing data and reports definition conflicts. Running it twice on the existing volume succeeded. No migration, data rewrite, credential rotation, GridFS grants or TTL indexes were required.
+- The existing `vio_local_admin` and `vio_api` identities remain separate. `vio_api` holds only the scan role. The other five roles have no permanent users. Runtime startup does not perform database administration.
+- Repository review confirmed validated identifiers and cursors, fixed filter and update shapes, and atomic lifecycle changes. Scoped lists retain deterministic pagination with a 50-record limit and now set a server query timeout. The MongoDB pool checkout wait is bounded using the existing server-selection timeout setting.
+- All 18 new live tests and 24 existing MongoDB integration tests passed. They verified raw BSON rejection, positive and negative permissions, primary and compound uniqueness, atomic updates and a single successful concurrent execution claim. The isolated database and accounts were removed. Offline NoSQL injection regressions, all five Nx test targets, 160 standalone tests, formatting, lint, type checks and all 11 builds passed. The npm audit gate passed with eight low and four moderate development advisories and no high or critical findings.
+- Workload authentication, policy and cross-collection authorization remain application responsibilities. Actual GridFS uploads, semantic storage access, retention execution and distributed reconciliation remain deferred. Architecture v1.0 is unchanged. See the [database security inventory](docs/database-security.md).
 
 ## Audit and memory metadata
 

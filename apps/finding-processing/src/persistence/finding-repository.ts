@@ -109,9 +109,13 @@ export function createFindingRepository(connection: Pick<Connection, 'db'>) {
       }
       try {
         const filter = after === undefined ? { scanId } : { scanId, fingerprint: { $gt: after } };
-        return (await findings.find(filter).sort({ fingerprint: 1 }).limit(pageSize).toArray()).map(
-          toFinding,
-        );
+        return (
+          await findings
+            .find(filter, { maxTimeMS: 5000 })
+            .sort({ fingerprint: 1 })
+            .limit(pageSize)
+            .toArray()
+        ).map(toFinding);
       } catch {
         throw storageError();
       }
@@ -169,9 +173,13 @@ export function createFindingRepository(connection: Pick<Connection, 'db'>) {
       try {
         const association = { scanId, findingId };
         const filter = after === undefined ? association : { ...association, _id: { $gt: after } };
-        return (await recommendations.find(filter).sort({ _id: 1 }).limit(pageSize).toArray()).map(
-          toRecommendation,
-        );
+        return (
+          await recommendations
+            .find(filter, { maxTimeMS: 5000 })
+            .sort({ _id: 1 })
+            .limit(pageSize)
+            .toArray()
+        ).map(toRecommendation);
       } catch {
         throw storageError();
       }

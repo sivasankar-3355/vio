@@ -22,7 +22,7 @@ type FixtureDocument = {
   _id: string;
   scanId?: string;
   fingerprint?: string;
-  diagnostic?: string;
+  [field: string]: unknown;
 };
 const connections: Connection[] = [];
 let admin: Connection | undefined;
@@ -51,7 +51,7 @@ beforeAll(async () => {
     processor = await connect(testUser, pwd, 'vio');
   } catch {
     throw new Error(
-      'Finding integration setup failed. Start local MongoDB and run provision-findings.mjs first.',
+      'Finding integration setup failed. Start local MongoDB and run provision-database.mjs first.',
     );
   }
 });
@@ -89,8 +89,10 @@ it('persists findings, isolates scan reads and enforces both UUID and per-scan f
   const db = processor.getClient().db();
   await expect(
     db.collection<FixtureDocument>('findings').insertOne({
+      ...fixture,
       _id: finding.findingId,
-      scanId,
+      createdAt: finding.createdAt,
+      updatedAt: finding.updatedAt,
       fingerprint: 'c'.repeat(64),
     }),
   ).rejects.toMatchObject({ code: 11000 });
@@ -138,9 +140,14 @@ it('ties a recommendation to an existing finding in its scan and leaves the find
     .getClient()
     .db()
     .collection<FixtureDocument>('remediation_recommendations');
-  await expect(docs.insertOne({ _id: recommendation.remediationId, scanId })).rejects.toMatchObject(
-    { code: 11000 },
-  );
+  await expect(
+    docs.insertOne({
+      ...input,
+      _id: recommendation.remediationId,
+      createdAt: recommendation.createdAt,
+      updatedAt: recommendation.updatedAt,
+    }),
+  ).rejects.toMatchObject({ code: 11000 });
 });
 
 it('rejects Mongo operators in read inputs and sanitizes database failures', async () => {
@@ -159,17 +166,19 @@ it('rejects Mongo operators in read inputs and sanitizes database failures', asy
     .db()
     .collection<FixtureDocument>('findings')
     .insertOne({
+      ...fixture,
       _id: malformedId,
-      scanId,
       fingerprint: 'e'.repeat(64),
-      diagnostic: 'synthetic internal detail',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      location: { kind: 'source', file: { path: 'src/example.ts', startLine: 3, endLine: 2 } },
     });
   const read = repository.findById(scanId, malformedId);
   await expect(read).rejects.toMatchObject({
     code: 'FINDING_STORAGE_ERROR',
     message: 'Finding storage unavailable',
   });
-  await expect(read).rejects.not.toThrow(/synthetic internal detail|diagnostic/);
+  await expect(read).rejects.not.toThrow(/startLine|endLine/);
 });
 
 it('permits only collection-scoped operations and denies scan, approval and administrative writes', async () => {
@@ -252,7 +261,15 @@ it('persists both artifact types and enforces scan-scoped lookup, cursors and UU
 
   const db = processor.getClient().db();
   const docs = db.collection<FixtureDocument>('artifacts');
-  await expect(docs.insertOne({ _id: uploading.artifactId, scanId })).rejects.toMatchObject({
+  await expect(
+    docs.insertOne({
+      ...snapshot,
+      _id: uploading.artifactId,
+      status: 'UPLOADING',
+      createdAt: uploading.createdAt,
+      updatedAt: uploading.updatedAt,
+    }),
+  ).rejects.toMatchObject({
     code: 11000,
   });
 

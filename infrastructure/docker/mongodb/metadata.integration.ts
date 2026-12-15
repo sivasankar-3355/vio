@@ -46,7 +46,7 @@ beforeAll(async () => {
     memory = await createTestIdentity(admin, 'vio_memory_metadata');
   } catch {
     throw new Error(
-      'Metadata integration setup failed. Start local MongoDB and run provision-metadata.mjs.',
+      'Metadata integration setup failed. Start local MongoDB and run provision-database.mjs.',
     );
   }
 });
@@ -97,7 +97,8 @@ it('persists audit events, supports events without scan scope and keeps audit cr
   );
   const collection = audit.collection<Fixture>('audit_events');
   const docs = admin?.collection<Fixture>('audit_events');
-  expect(await docs?.findOne({ _id: scoped.eventId })).toMatchObject({
+  const persisted = await docs?.findOne({ _id: scoped.eventId });
+  expect(persisted).toMatchObject({
     _id: scoped.eventId,
     scanId,
     category: 'authorization',
@@ -105,7 +106,8 @@ it('persists audit events, supports events without scan scope and keeps audit cr
     producer,
   });
   expect(await docs?.findOne({ _id: unscoped.eventId })).not.toHaveProperty('scanId');
-  await expect(collection.insertOne({ _id: scoped.eventId })).rejects.toMatchObject({
+  if (!persisted) throw new Error('Audit fixture was not persisted');
+  await expect(collection.insertOne(persisted)).rejects.toMatchObject({
     code: 11000,
   });
   await expect(collection.findOne({ _id: scoped.eventId })).rejects.toMatchObject({ code: 13 });
@@ -142,12 +144,10 @@ it('persists untrusted memory, excludes other scans and verifies derived metadat
       provenance: { ...provenance, derivedFrom: record.memoryId },
     }),
   ).resolves.toMatchObject({ provenance: { derivedFrom: record.memoryId } });
-  await expect(
-    memory.collection<Fixture>('memory_metadata').insertOne({
-      _id: record.memoryId,
-      scanId,
-    }),
-  ).rejects.toMatchObject({ code: 11000 });
+  const collection = memory.collection<Fixture>('memory_metadata');
+  const persisted = await collection.findOne({ _id: record.memoryId });
+  if (!persisted) throw new Error('Memory fixture was not persisted');
+  await expect(collection.insertOne(persisted)).rejects.toMatchObject({ code: 11000 });
 });
 
 it('allows only one concurrent state change and keeps quarantined, expired and deleted metadata outside eligible results', async () => {

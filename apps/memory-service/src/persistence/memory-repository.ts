@@ -135,7 +135,9 @@ export function createMemoryRepository(connection: Pick<Connection, 'db'>) {
       const filter: mongo.Filter<MemoryDocument> = { scanId, ...activeAt(new Date()) };
       if (after !== undefined) filter._id = { $gt: after };
       try {
-        return (await records.find(filter).sort({ _id: 1 }).limit(50).toArray()).map(toRecord);
+        return (
+          await records.find(filter, { maxTimeMS: 5000 }).sort({ _id: 1 }).limit(50).toArray()
+        ).map(toRecord);
       } catch {
         throw storageError();
       }

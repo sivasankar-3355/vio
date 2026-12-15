@@ -120,11 +120,11 @@ describe('scan creation and repository boundary', () => {
   it('rejects invalid identifiers and operators before querying', async () => {
     const find = vi.spyOn(connection.collection('scans'), 'findOne');
     await expect(repository.findById('bad-id')).rejects.toMatchObject({ code: 'INVALID_SCAN_ID' });
-    await expect(
-      Reflect.apply(repository.findById, repository, [{ $ne: '' }]),
-    ).rejects.toMatchObject({
-      code: 'INVALID_SCAN_ID',
-    });
+    for (const badId of [{ $ne: '' }, [randomUUID()], { id: { $eq: randomUUID() } }]) {
+      await expect(Reflect.apply(repository.findById, repository, [badId])).rejects.toMatchObject({
+        code: 'INVALID_SCAN_ID',
+      });
+    }
     const update = vi.spyOn(connection.collection('scans'), 'findOneAndUpdate');
     await expect(
       Reflect.apply(repository.transition, repository, [

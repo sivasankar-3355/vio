@@ -72,6 +72,7 @@ export async function connectDatabase(
       serverSelectionTimeoutMS: config.MONGODB_SERVER_SELECTION_TIMEOUT_MS,
       connectTimeoutMS: config.MONGODB_CONNECT_TIMEOUT_MS,
       socketTimeoutMS: config.MONGODB_SOCKET_TIMEOUT_MS,
+      waitQueueTimeoutMS: config.MONGODB_SERVER_SELECTION_TIMEOUT_MS,
       monitorCommands: false,
       mongodbLogComponentSeverities: { default: 'off' },
       bufferCommands: false,

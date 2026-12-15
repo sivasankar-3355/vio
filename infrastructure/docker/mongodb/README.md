@@ -25,7 +25,7 @@ Run from the repository root with Docker Desktop running. Check for an existing 
 
 The Compose example is a reference for variable names. Replace its placeholders before use. If either file already exists, retain it and configure missing settings with matching credentials. Use percent-encoded URI credentials if manually supplying reserved characters.
 
-The official image creates the administrator in `admin` with the `root` role. The init script creates the API user in `vio` without roles. Run the scan provisioning command below after first startup to grant collection access. The health check only requires authentication and a ping. Supply only the API URI to the API process. The administrator is for initialization and local database administration.
+The official image creates the administrator in `admin` with the `root` role. The init script creates the API user in `vio` without roles. Run the provisioning command below after first startup to grant collection access. The health check only requires authentication and a ping. Supply only the API URI to the API process. The administrator is for initialization and local database administration.
 
 Init scripts run only during first initialization of an empty data directory. Editing the environment files does not rotate credentials on an initialized volume. Change the relevant user through authenticated database administration and update the corresponding ignored files.
 
@@ -34,12 +34,10 @@ Init scripts run only during first initialization of an empty data directory. Ed
 Run from the repository root after the local MongoDB container is healthy. This procedure works on both new and existing volumes.
 
 ```sh
-node infrastructure/docker/mongodb/provision-scans.mjs
+node infrastructure/docker/mongodb/provision-database.mjs
 ```
 
-The script authenticates the local administrator against loopback, explicitly creates `vio.scans` if absent, verifies the unique MongoDB primary index `_id_`, and reconciles the dedicated local API user's roles to `vio_api_scans` in `vio`. The role grants exactly `find`, `insert`, and `update` on `vio.scans` and inherits no other roles. The application does not run schema provisioning, and automatic Mongoose collection and index creation are disabled. No timestamp or secondary index is needed for the current ID-based access pattern. The procedure preserves existing documents and does not print credentials.
-
-The role grants no delete, drop, index-management, user-management, or unrelated collection rights. MongoDB allows `insert` on a collection to create that same non-capped collection if absent. Run provisioning before serving scan traffic, and keep administrative changes in the separate procedure. See [MongoDB collection creation privileges](https://www.mongodb.com/docs/v8.0/reference/method/db.createcollection/#access-control).
+Pause Vio writers before provisioning. The command verifies or creates all eight application collections, installs strict validators and indexes, and provisions the collection-scoped roles. It preserves the existing volume, reports incompatible records or conflicting definitions, and grants only the scan role to the dedicated API identity. It can also create a missing API identity with the configured dedicated password. See the [database security inventory](../../../docs/database-security.md) for exact grants, indexes and migration steps.
 
 Run the opt-in scan integration tests after provisioning:
 
@@ -70,68 +68,30 @@ Start the API from the root with `npx nx serve api`, then check `curl -i http://
 
 ## Module 2.3 execution collections
 
-With local MongoDB running, run this repeatable administrator command from the repository root.
-
-```sh
-node infrastructure/docker/mongodb/provision-executions.mjs
-```
-
-It creates or verifies `vio.execution_authorizations` and `vio.execution_states` and their built-in unique `_id_` indexes. The `_id` is the execution UUID in both collections. The authorization collection also has a unique `scan_idempotency_unique` index on `(scanId, idempotencyKey)`. Its leading field supports scan lookups. The procedure does not use TTL indexes or delete existing data.
-
-| Role in `vio` | `execution_authorizations` | `execution_states` |
-| --- | --- | --- |
-| `vio_tool_gateway_execution` | `find`, `insert` | None |
-| `vio_worker_dispatcher_execution` | `find` | `find`, `insert`, `update` |
-
-Roles have no inherited grants. The script does not provision permanent service users or change other roles. No agents, workers or other services receive grants here. MongoDB administrators remain privileged. The roles govern collection-level actions; they cannot enforce field-level rules within the mutable state collection. Even a credential restricted to inserting approvals is sensitive because it can create records outside the application's normal approval flow. The Dispatcher must independently validate authorizations before using them.
-
-```sh
-npm run test:executions
-npm run test:executions:integration
-```
-
-The unit tests work offline. The separately invoked integration suite requires local MongoDB, provisioning, and the ignored administrator environment file. It creates unique temporary users and test fixtures, exercises the real roles and cleans up only its own users and scan-associated fixtures.
+The same provisioning command prepares the insert-only approvals and separate Dispatcher execution states. See the [database role and index inventory](../../../docs/database-security.md#ownership-and-effective-access).
 
 ## Finding and remediation provisioning
 
-With the local container running, use the MongoDB administrative credentials in the existing ignored local `.env`:
-
-```bash
-node infrastructure/docker/mongodb/provision-findings.mjs
-npm run test:findings:integration
-```
-
-The repeatable administrative script creates or verifies `vio.findings` and `vio.remediation_recommendations` and their built-in unique `_id_` indexes. It creates `scan_fingerprint_unique` on `(scanId, fingerprint)` for scoped deduplication and finding lists, `finding_execution` on `executionId` for scanner provenance lookups, and `recommendation_finding_scan` on `(findingId, scanId, _id)` for scoped recommendation lists. It creates no TTL indexes and does not reset existing data or volumes.
-
-The script provisions `vio_finding_processing` with `find`, `insert` and `update` on those two collections and the artifact metadata collection described below. The role has no inherited grants. Finding and remediation repository calls expose insertion and reads. The role gives no deletion, index or user administration, scan scope access, or execution authorization access. Collection-level MongoDB grants do not enforce field-level integrity against a compromised credential. The running API, agents and workers receive no new grants. The script creates no permanent service users.
-
-The integration suite uses a random temporary user with this role, isolated scan IDs, and exact fixture cleanup. It verifies persistence and uniqueness, scan association, exact indexes, and authorized and denied operations. Keep the ordinary workspace verification on the offline suites.
+Provisioning prepares `findings` and `remediation_recommendations` for Finding Processing. Finding fingerprints are unique within a scan. Recommendations belong to an existing finding in the same scan, which the repository verifies.
 
 ## Artifact metadata provisioning
 
-The same `provision-findings.mjs` procedure creates `vio.artifacts` and extends `vio_finding_processing` with `find`, `insert`, and `update` on that collection. Run it again on existing local databases before using the artifact integration tests. Administrative provisioning owns index creation. The UUID is the built-in unique `_id`; `artifact_scan` indexes `(scanId, _id)` and `artifact_scan_execution` indexes `(scanId, executionId, _id)` for scoped pagination. The partial unique `artifact_gridfs_file_unique` index prevents two validated records from referencing the same GridFS file. Incomplete metadata is outside this index. Lifecycle indexes can wait until cleanup queries exist. No TTL index or permanent credentials are provisioned.
-
-The future GridFS bucket name is service-controlled as `artifacts`. Its binary collections are `artifacts.files` and `artifacts.chunks`. The metadata role currently has zero access to either collection. Grant the service identity only collection-specific `find` and `insert` for retrieval and upload, and `remove` once controlled binary cleanup is implemented. Prepare GridFS collections and required indexes separately with administrator credentials. Neither workers nor agents receive database credentials. The API receives no new grants.
-
-`npm run test:findings` includes offline artifact schema and lifecycle tests. `npm run test:findings:integration` exercises real MongoDB metadata reads and writes, concurrent state transitions, storage-reference uniqueness, and denied collection and administrative operations. It uses temporary identities and isolated fixtures. All GridFS identifiers in the tests are synthetic. The suite performs zero GridFS operations.
+Provisioning prepares `artifacts` metadata. The configured future GridFS bucket is also named `artifacts`. The distinct `artifacts.files` and `artifacts.chunks` collections remain outside runtime access. See [future storage](../../../docs/database-security.md#future-storage).
 
 ### Audit and memory metadata provisioning
 
-With the existing local MongoDB running, execute:
+Provisioning prepares append-only `audit_events` and scan-scoped `memory_metadata`. Privileged inspection and retention use separate permissions.
+
+## Opt-in database tests
+
+Run from the root after provisioning. Ordinary workspace tests stay offline.
 
 ```sh
-node infrastructure/docker/mongodb/provision-metadata.mjs
-npm run test:metadata
+npm run test:database:integration
+npx vitest run --config apps/api/vitest.integration.config.mts
+npm run test:executions:integration
+npm run test:findings:integration
 npm run test:metadata:integration
 ```
 
-The repeatable provisioning script uses the existing ignored local administrative configuration to create collections, indexes and collection-specific roles. It creates no permanent users and grants no new access to the API Gateway, agents or scanner workers.
-
-| Role | Collection | Runtime actions |
-| --- | --- | --- |
-| `vio_audit_writer` | `vio.audit_events` | `insert` |
-| `vio_memory_metadata` | `vio.memory_metadata` | `find`, `insert`, `update` |
-
-Each collection uses its built-in unique `_id` index for the application UUID. Audit adds partial scan and execution chronology indexes on `(scanId, recordedAt)` and `(executionId, recordedAt)` and partial trace and request correlation indexes. Memory adds `(scanId, status, _id)` for scan-scoped eligible listing and a partial unique index for associated semantic point IDs. Event-type, provenance and expiration indexes can be revisited when their query patterns are implemented. No automatic TTL deletion is configured. Privileged inspection and retention require separate access. MongoDB collection permissions enforce audit writer append-only access. Memory's field-level rules depend on the repository's explicit operations and can be bypassed by a compromised identity with direct collection update privileges.
-
-Ordinary tests run offline. The opt-in MongoDB tests create temporary accounts with the provisioned roles, verify permission denials and metadata behavior, and remove only their own records and accounts. The tests exercise metadata references without connecting to Qdrant or implementing actual semantic retrieval, workload authentication or prompt injection defenses.
+The database security suite creates a uniquely named disposable database, applies the same definitions, uses separate restricted accounts for database operations, and removes only its own resources. Existing suites use isolated fixtures, temporary accounts where applicable, and exact cleanup in `vio`. They do not restart MongoDB or exercise actual GridFS or Qdrant storage.
