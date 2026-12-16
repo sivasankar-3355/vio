@@ -20,9 +20,16 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 2.7 | Complete | Consolidated database provisioning, strict BSON validators, index and role verification |
 | 3.1 | Complete | Local scan creation endpoint and authoritative scope persistence |
 | 3.2 | Complete | Local scan history and details endpoints |
-| 3.3–17 | Pending | Remaining scan lifecycle work through end-to-end security testing and threat model validation |
+| 3.3 | Complete | Authoritative lifecycle and pending scan cancellation |
+| 3.4–17 | Pending | Remaining scan lifecycle work through end-to-end security testing and threat model validation |
 
-Modules 1 and 2 and Modules 3.1–3.2 are complete. Module 3.3 has not started.
+Modules 1 and 2 and Modules 3.1–3.3 are complete. Module 3.4 has not started.
+
+## Scan lifecycle and cancellation
+
+- `POST /api/v1/scans/:scanId/cancel` accepts a validated scan UUID with no body or query. It uses the existing scan details DTO and retains the record in history. The approved initial state remains `ACCEPTED`. The repository enforces an atomic `ACCEPTED` to `CANCELLED` transition and sets terminal timestamps using MongoDB time. Replays preserve timestamps, and competing lifecycle changes cannot be overwritten.
+- All 224 offline API tests passed, including 23 new HTTP checks and three new invalid-status regressions. All nine live scan tests and 19 database integration tests passed. Live cancellation tests used the restricted API account and isolated fixtures. They covered simultaneous cancellation, competition with initialization, terminal-state protection, and preservation of scope and timestamps. Uncached workspace verification passed formatting, lint, type checks, tests, and all 11 builds. The audit gate passed with eight low and five moderate advisories and no high or critical findings.
+- Pending cancellation remains available to anyone who can reach the trusted-local API. Workload authentication and authorization are deferred to Module 4. Distributed cancellation still needs queue and authorization coordination, Job termination, late result handling, and reconciliation. Architecture v1.0 is unchanged.
 
 ## Scan creation and authoritative scope
 
@@ -35,7 +42,7 @@ Modules 1 and 2 and Modules 3.1–3.2 are complete. Module 3.3 has not started.
 - Added `GET /api/v1/scans` and `GET /api/v1/scans/:scanId`. History validates the raw query and accepts only bounded page, limit, and existing scan status values. It uses a fixed newest-first order, fetches one extra row to detect another page within the allowed window, and makes no total-count query. Both endpoints project and return only the documented public fields, including optional lifecycle timestamps and the commit SHA when present.
 - Added the unfiltered and status-filtered history indexes through existing administrative provisioning. Provisioning succeeded twice on the local instance with the existing role grants. Live MongoDB query plans used the intended indexes without a blocking sort. The isolated HTTP-to-MongoDB test used the restricted API identity.
 - All 198 offline API tests passed, including 37 new HTTP cases and five repository tests. The six live scan regression tests and 19 live database integration tests passed. Uncached workspace verification passed formatting, lint, type checks, tests, and all 11 builds. The dependency audit gate passed with the existing eight low and four moderate development advisories.
-- These reads remain unauthenticated and trusted-local. Anyone who can reach the API can read scan records. Offset pagination can repeat or omit rows across requests if records are inserted or change status. Workload authorization, assessment execution, cancellation, findings and remediation retrieval are deferred. Architecture v1.0 is unchanged.
+- These reads remain unauthenticated and trusted-local. Anyone who can reach the API can read scan records. Offset pagination can repeat or omit rows across requests if records are inserted or change status. Workload authorization, assessment execution, and retrieval of findings and remediations remain deferred. Architecture v1.0 is unchanged.
 
 ## Database indexes, access controls and validation
 

@@ -88,3 +88,29 @@ export function getScan(scans: ReturnType<typeof createScanService>): RequestHan
     response.json(toDetails(scan));
   };
 }
+
+export function cancelScan(
+  scans: ReturnType<typeof createScanService>,
+): RequestHandler<
+  { scanId: string },
+  ScanDetailsResponse,
+  unknown,
+  unknown,
+  { validated: { params: { scanId: ScanId } } }
+> {
+  return async (_request, response) => {
+    const { scanId, repository, status, createdAt, startedAt, completedAt, snapshot } =
+      await scans.cancel(response.locals.validated.params.scanId);
+    response.json(
+      toDetails({
+        scanId,
+        repositoryUrl: repository.canonicalUrl,
+        status,
+        createdAt,
+        startedAt,
+        completedAt,
+        commitSha: snapshot?.commitSha,
+      }),
+    );
+  };
+}

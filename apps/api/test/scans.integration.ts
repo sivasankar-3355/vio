@@ -227,6 +227,100 @@ describe('authoritative scans in local MongoDB', () => {
     expect(winner.value).not.toHaveProperty('startedAt');
   });
 
+  it('serves concurrent cancellation and stable replays over HTTP without deleting the scan', async () => {
+    const scan = await insertFixture();
+    const gateway = await startGateway(
+      { ...parseEnvironment({ MONGODB_URI: uri.href }), PORT: 0 },
+      createLogger('silent'),
+      new AbortController().signal,
+    );
+    try {
+      const address = gateway.server.address();
+      if (!address || typeof address === 'string') throw new Error('No HTTP listener');
+      const detailsUrl = `http://127.0.0.1:${address.port}/api/v1/scans/${scan.scanId}`;
+      const cancel = () => fetch(detailsUrl + '/cancel', { method: 'POST' });
+      const requests = await Promise.all(Array.from({ length: 8 }, cancel));
+      const stored = await repository.findById(scan.scanId);
+      expect(stored.completedAt).toBeInstanceOf(Date);
+      expect(stored).toEqual({
+        ...scan,
+        status: 'CANCELLED',
+        updatedAt: stored.completedAt,
+        completedAt: stored.completedAt,
+      });
+      const result = {
+        scanId: scan.scanId,
+        repositoryUrl: scan.repository.canonicalUrl,
+        status: 'CANCELLED',
+        createdAt: scan.createdAt.toISOString(),
+        completedAt: stored.completedAt?.toISOString(),
+      };
+      for (const response of [...requests, await cancel(), await fetch(detailsUrl)]) {
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual(result);
+      }
+      expect(await repository.findById(scan.scanId)).toEqual(stored);
+    } finally {
+      await gateway.shutdown();
+    }
+  });
+
+  it('allows exactly one winner between initialization and cancellation of an accepted scan', async () => {
+    const scan = await insertFixture();
+    const scans = createScanService(repository);
+    const results = await Promise.allSettled([
+      repository.transition(scan.scanId, { expected: 'ACCEPTED', next: 'INITIALIZING' }),
+      scans.cancel(scan.scanId),
+    ]);
+    const successes = results.filter((result) => result.status === 'fulfilled');
+    expect(successes).toHaveLength(1);
+    const [failure] = results.filter((result) => result.status === 'rejected');
+    expect(failure.reason).toMatchObject({ status: 409, code: 'SCAN_STATE_CONFLICT' });
+    const [winner] = successes;
+    const stored = await repository.findById(scan.scanId);
+    expect(stored).toEqual(winner.value);
+    expect(stored).toMatchObject({
+      repository: scan.repository,
+      allowedActions: scan.allowedActions,
+      createdAt: scan.createdAt,
+    });
+    if (stored.status === 'INITIALIZING') {
+      expect(stored.startedAt).toEqual(stored.updatedAt);
+      expect(stored).not.toHaveProperty('completedAt');
+      await expect(scans.cancel(scan.scanId)).rejects.toMatchObject({
+        code: 'SCAN_STATE_CONFLICT',
+      });
+    } else {
+      expect(stored.status).toBe('CANCELLED');
+      expect(stored.completedAt).toEqual(stored.updatedAt);
+      expect(stored).not.toHaveProperty('startedAt');
+      await expect(scans.cancel(scan.scanId)).resolves.toEqual(stored);
+    }
+    expect(await repository.findById(scan.scanId)).toEqual(stored);
+  });
+
+  it('rejects concurrent terminal-state mutations without changing the cancelled record', async () => {
+    const scan = await insertFixture();
+    const scans = createScanService(repository);
+    const stored = await scans.cancel(scan.scanId);
+    await Promise.all([
+      expect(
+        repository.transition(scan.scanId, {
+          expected: 'CANCELLED',
+          next: 'INITIALIZING',
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_SCAN_TRANSITION' }),
+      expect(
+        repository.transition(scan.scanId, {
+          expected: 'ACCEPTED',
+          next: 'FAILED',
+        }),
+      ).rejects.toMatchObject({ code: 'SCAN_STATE_CONFLICT' }),
+      expect(scans.cancel(scan.scanId)).resolves.toEqual(stored),
+    ]);
+    expect(await repository.findById(scan.scanId)).toEqual(stored);
+  });
+
   it('enforces the dedicated collection role without delete, index management or administrative privileges', async () => {
     const { database, admin } = requireConnections();
     const role = await admin

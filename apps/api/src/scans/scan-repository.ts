@@ -58,7 +58,7 @@ const summaryProjection = {
   'snapshot.commitSha': 1,
 } as const;
 
-const readMaxTimeMs = 2_000;
+const queryMaxTimeMs = 2_000;
 
 export interface ScanRepository {
   insert(scanId: ScanId, scope: ScanScope): Promise<ScanRecord>;
@@ -228,7 +228,9 @@ export function createScanRepository(connection: Connection): ScanRepository {
 
   async function findById(scanId: ScanId): Promise<ScanRecord> {
     const id = checkedId(scanId);
-    const document = await runQuery(() => model.findOne({ _id: id }).lean().exec());
+    const document = await runQuery(() =>
+      model.findOne({ _id: id }).maxTimeMS(queryMaxTimeMs).lean().exec(),
+    );
     if (!document) throw new AppError(404, 'SCAN_NOT_FOUND', 'Scan not found');
     return toRecord(document);
   }
@@ -258,7 +260,7 @@ export function createScanRepository(connection: Connection): ScanRepository {
       const document = await runQuery(() =>
         model
           .findOne({ _id: id }, summaryProjection)
-          .maxTimeMS(readMaxTimeMs)
+          .maxTimeMS(queryMaxTimeMs)
           .lean<ScanSummaryDocument>()
           .exec(),
       );
@@ -276,7 +278,7 @@ export function createScanRepository(connection: Connection): ScanRepository {
             sort: { createdAt: -1, _id: -1 },
             skip: (page - 1) * limit,
             limit: limit + 1,
-            maxTimeMS: readMaxTimeMs,
+            maxTimeMS: queryMaxTimeMs,
             allowDiskUse: false,
           })
           .toArray(),
@@ -307,7 +309,12 @@ export function createScanRepository(connection: Connection): ScanRepository {
                   ...(isTerminal(next) && { completedAt: true }),
                 },
               },
-              { returnDocument: 'after', runValidators: true, upsert: false },
+              {
+                returnDocument: 'after',
+                runValidators: true,
+                upsert: false,
+                maxTimeMS: queryMaxTimeMs,
+              },
             )
             .lean()
             .exec(),

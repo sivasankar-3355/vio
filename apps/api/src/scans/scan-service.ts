@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { ScanId } from '@vio/shared-types';
+import { AppError } from '../errors/app-error';
 import { exceedsHistoryWindow, type ScanHistoryQuery } from './scan-history';
 import { buildScanScope } from './scan-policy';
 import type { ScanRecord, ScanRepository } from './scan-repository';
 
 export function createScanService(
-  repository: Pick<ScanRepository, 'insert' | 'findSummaryById' | 'listSummaries'>,
+  repository: Pick<ScanRepository, 'insert' | 'findSummaryById' | 'listSummaries' | 'transition'>,
 ) {
   return {
     async list(query: ScanHistoryQuery) {
@@ -20,6 +21,20 @@ export function createScanService(
     },
     details(scanId: ScanId) {
       return repository.findSummaryById(scanId);
+    },
+    async cancel(scanId: ScanId): Promise<ScanRecord> {
+      try {
+        return await repository.transition(scanId, { expected: 'ACCEPTED', next: 'CANCELLED' });
+      } catch (error: unknown) {
+        if (error instanceof AppError && error.code === 'SCAN_STATE_CONFLICT') {
+          throw new AppError(
+            409,
+            'SCAN_STATE_CONFLICT',
+            'Only pending scans can be cancelled. Active scan cancellation is unavailable.',
+          );
+        }
+        throw error;
+      }
     },
     async create(input: unknown): Promise<ScanRecord> {
       const scope = buildScanScope(input);

@@ -36,7 +36,12 @@ describe('authoritative scan scope', () => {
     async (field) => {
       const insert = vi.fn<ScanRepository['insert']>();
       await expect(
-        createScanService({ insert, listSummaries: vi.fn(), findSummaryById: vi.fn() }).create({
+        createScanService({
+          insert,
+          listSummaries: vi.fn(),
+          findSummaryById: vi.fn(),
+          transition: vi.fn(),
+        }).create({
           ...input,
           [field]: null,
         }),
@@ -204,6 +209,20 @@ describe('scan creation and repository boundary', () => {
     }
     expect(update).not.toHaveBeenCalled();
   });
+
+  it.each(['PENDING', 'UNKNOWN', 'cancelled'])(
+    'rejects unrecognized lifecycle status %s before writing',
+    async (status) => {
+      const update = vi.spyOn(connection.collection('scans'), 'findOneAndUpdate');
+      await expect(
+        Reflect.apply(repository.transition, repository, [
+          randomUUID(),
+          { expected: 'ACCEPTED', next: status },
+        ]),
+      ).rejects.toMatchObject({ status: 400, code: 'INVALID_SCAN_TRANSITION' });
+      expect(update).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects inconsistent repository identity or an expanded action list', async () => {
     const insert = vi.spyOn(connection.collection('scans'), 'insertOne');

@@ -10,6 +10,7 @@ import { parseEnvironment } from '../src/config/env';
 import { createLogger } from '../src/config/logger';
 import { validateRequest } from '../src/middleware/validate-request';
 import { createScanRouter } from '../src/routes/scans';
+import { buildScanScope } from '../src/scans/scan-policy';
 import { createScanRepository } from '../src/scans/scan-repository';
 import { createScanService } from '../src/scans/scan-service';
 
@@ -255,6 +256,7 @@ describe('scan read APIs', () => {
       insert: vi.fn(),
       listSummaries: vi.fn().mockResolvedValue([]),
       findSummaryById: vi.fn().mockResolvedValue(scan),
+      transition: vi.fn(),
     };
     const app = await startTestApp(environment, createScanRouter(createScanService(repository)));
     return { ...app, ...repository };
@@ -408,6 +410,174 @@ describe('scan read APIs', () => {
     } finally {
       await connection.destroy();
     }
+  });
+});
+
+describe('POST /api/v1/scans/:scanId/cancel', () => {
+  const scanId = '79db5800-f0e2-4e01-aed6-01e6b1ca1434';
+  const path = '/api/v1/scans/' + scanId + '/cancel';
+  const createdAt = new Date('2026-01-01T00:00:00Z');
+  const completedAt = new Date('2026-01-01T00:00:02Z');
+  const scope = buildScanScope({ repositoryUrl: 'https://github.com/example/project' });
+  const cancelled = {
+    _id: scanId,
+    ...scope,
+    status: 'CANCELLED',
+    createdAt,
+    completedAt,
+    updatedAt: completedAt,
+  };
+  let connection: Connection;
+
+  beforeEach(() => {
+    connection = mongoose.createConnection();
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await connection.destroy();
+  });
+
+  async function startCancellation(environment: NodeJS.ProcessEnv = {}) {
+    const collection = connection.collection<{ _id: string; status: string }>('scans');
+    const update = vi.spyOn(collection, 'findOneAndUpdate').mockResolvedValue(null);
+    const find = vi.spyOn(collection, 'findOne').mockResolvedValue(null);
+    const deleteOne = vi.spyOn(collection, 'deleteOne');
+    const router = createScanRouter(createScanService(createScanRepository(connection)));
+    const app = await startTestApp(environment, router);
+    return {
+      ...app,
+      update,
+      find,
+      deleteOne,
+      post: (requestPath = path, init?: RequestInit) =>
+        app.fetch(requestPath, { ...init, method: 'POST' }),
+    };
+  }
+
+  it('updates only status and server timestamps and returns the same safe DTO on replay', async () => {
+    const app = await startCancellation();
+    app.update.mockResolvedValueOnce(cancelled);
+    app.find.mockResolvedValueOnce(cancelled);
+    const publicScan = {
+      scanId,
+      repositoryUrl: scope.repository.canonicalUrl,
+      status: 'CANCELLED',
+      createdAt: createdAt.toISOString(),
+      completedAt: completedAt.toISOString(),
+    };
+    const first = await app.post(path, {
+      headers: { Origin: allowedOrigin, 'X-Request-Id': 'fake' },
+    });
+    expect(first.status).toBe(200);
+    expect(first.headers.get('x-request-id')).toMatch(uuid);
+    expect(first.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(first.headers.get('access-control-allow-origin')).toBe(allowedOrigin);
+    expect(await first.json()).toEqual(publicScan);
+    const replay = await app.post();
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual(publicScan);
+    expect(app.update).toHaveBeenCalledTimes(2);
+    for (const attempt of [1, 2]) {
+      expect(app.update).toHaveBeenNthCalledWith(
+        attempt,
+        { _id: scanId, status: 'ACCEPTED' },
+        {
+          $set: { status: 'CANCELLED' },
+          $currentDate: { updatedAt: true, completedAt: true },
+        },
+        expect.objectContaining({ upsert: false, maxTimeMS: 2000 }),
+      );
+    }
+    expect(app.deleteOne).not.toHaveBeenCalled();
+  });
+
+  it.each(['INITIALIZING', 'RUNNING', 'CANCELLING', 'COMPLETED', 'PARTIALLY_COMPLETED', 'FAILED'])(
+    'returns a conflict when the persisted status is %s',
+    async (status) => {
+      const app = await startCancellation();
+      app.find.mockResolvedValueOnce({ ...cancelled, status });
+      await expectError(
+        await app.post(),
+        409,
+        'SCAN_STATE_CONFLICT',
+        'Only pending scans can be cancelled. Active scan cancellation is unavailable.',
+      );
+    },
+  );
+
+  it('returns 404 for a missing scan and provides no DELETE alternative', async () => {
+    const app = await startCancellation();
+    await expectError(await app.post(), 404, 'SCAN_NOT_FOUND', 'Scan not found');
+    await expectError(
+      await app.fetch(path, { method: 'DELETE' }),
+      404,
+      'NOT_FOUND',
+      'Route not found',
+    );
+    expect(app.update).toHaveBeenCalledTimes(1);
+    expect(app.deleteOne).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '/api/v1/scans/invalid/cancel',
+    '/api/v1/scans/%zz/cancel',
+    '/api/v1/scans/' + scanId.toUpperCase() + '/cancel',
+    path + '?status=CANCELLED',
+    path + '?status%5B%24ne%5D=RUNNING',
+  ])('rejects an invalid path or query %s before MongoDB', async (requestPath) => {
+    const app = await startCancellation();
+    await expectError(await app.post(requestPath), 400, 'VALIDATION_ERROR', 'Invalid request');
+    expect(app.update).not.toHaveBeenCalled();
+    expect(app.find).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { status: 'CANCELLED' },
+    { allowedActions: ['sast'] },
+    { repository: scope.repository },
+    { snapshot: { commitSha: 'a'.repeat(40) } },
+    { completedAt: '2026-01-01T00:00:00Z' },
+    { scanId },
+    { $set: { status: 'RUNNING' } },
+    {},
+  ])('rejects JSON payload %j before MongoDB', async (body) => {
+    const app = await startCancellation();
+    await expectError(
+      await app.post(path, {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      400,
+      'VALIDATION_ERROR',
+      'Invalid request',
+    );
+    expect(app.update).not.toHaveBeenCalled();
+    expect(app.find).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-JSON payloads before MongoDB', async () => {
+    const app = await startCancellation();
+    await expectError(
+      await app.post(path, { body: 'status=CANCELLED' }),
+      400,
+      'VALIDATION_ERROR',
+      'Invalid request',
+    );
+    expect(app.update).not.toHaveBeenCalled();
+  });
+
+  it('sanitizes update and fallback read failures and retains rate limiting', async () => {
+    const app = await startCancellation({ RATE_LIMIT_MAX_REQUESTS: '2' });
+    const failure = new Error('mongodb://fixture:secret@internal-host');
+    app.update.mockRejectedValueOnce(failure);
+    app.find.mockRejectedValueOnce(failure);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expectError(await app.post(), 503, 'SCAN_STORAGE_ERROR', 'Scan storage unavailable');
+    }
+    await expectError(await app.post(), 429, 'RATE_LIMIT_EXCEEDED', 'Too many requests');
+    expect(app.update).toHaveBeenCalledTimes(2);
+    expect(app.logLines.join('')).not.toMatch(/secret|internal-host/);
   });
 });
 

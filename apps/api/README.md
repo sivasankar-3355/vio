@@ -154,6 +154,29 @@ curl -i 'http://127.0.0.1:3000/api/v1/scans?page=1&limit=20&status=ACCEPTED'
 curl -i 'http://127.0.0.1:3000/api/v1/scans/79db5800-f0e2-4e01-aed6-01e6b1ca1434'
 ```
 
+## Cancel a pending scan
+
+`POST /api/v1/scans/:scanId/cancel` takes a lowercase UUID v4 and an empty request body. Send no query parameters. The API rejects payload fields, including lifecycle state, repository and scope data, and timestamps. Cancellation retains the record in history.
+
+| HTTP response | Behavior |
+| --- | --- |
+| `200` | An `ACCEPTED` scan becomes `CANCELLED`. A replay returns the existing cancelled record. Both use the scan details DTO. |
+| `400 VALIDATION_ERROR` | Invalid scan ID or unsupported query or payload. Existing body parser limits and errors still apply. |
+| `404 SCAN_NOT_FOUND` | No scan has that valid ID. |
+| `409 SCAN_STATE_CONFLICT` | The scan is initializing, running, cancelling, completed, partially completed, or failed. This includes a concurrent transition that wins before cancellation. |
+| `429 RATE_LIMIT_EXCEEDED` | The existing API rate limit applies. |
+| `503 SCAN_STORAGE_ERROR` | MongoDB could not complete the write or the follow-up read. A retry can return a cancellation already recorded. |
+
+The API Gateway owns authoritative scan state. Today scan creation only persists an `ACCEPTED` record and dispatches no work. Cancellation attempts one conditional update by scan ID and `ACCEPTED` status, without reading first. If the condition misses, the repository reads the stored state to distinguish a replay from a missing record or conflict. A successful cancellation sets `updatedAt` and `completedAt` using MongoDB time and preserves scope, creation time, and any existing start time. A replay leaves timestamps unchanged.
+
+Anyone who can reach the API can cancel a pending scan under the trusted-local access model. A scan UUID provides no authorization. Keep the API local. Future internal lifecycle calls require scan-scoped workload authentication and authorization in Module 4. Operational request logs remain separate from security audit events.
+
+Running-scan cancellation requires blocking new operation authorizations, rejecting queued executions, terminating active Kubernetes Jobs, handling late results, reconciling execution state, and then finalizing authoritative cancellation. The Worker Dispatcher owns individual execution state, and Finding Processing owns results. MongoDB's single-document update cannot coordinate these external systems.
+
+```sh
+curl -i -X POST 'http://127.0.0.1:3000/api/v1/scans/79db5800-f0e2-4e01-aed6-01e6b1ca1434/cancel'
+```
+
 ## Internal scan records
 
 Use `createScanService(repository).create({ repositoryUrl })` within the API Gateway. A strict schema rejects extra fields. The service validates and canonicalizes the URL, derives the fixed scope, and generates a lowercase UUID v4 with Node's `randomUUID()`. The repository validates lookup IDs, initial scope, and transition input again before executing explicit queries.
@@ -193,6 +216,6 @@ Run `npx nx test api` for offline tests. The [MongoDB guide](../../infrastructur
 
 ### Versioned API conventions
 
-`/api/v1` serves scan creation. Planned routes include `GET /api/v1/scans` and `GET /api/v1/scans/:scanId` for history and progress, and `GET /api/v1/scans/:scanId/findings` for per-scan findings. These GET requests currently return the standard `404`.
+`/api/v1` serves scan creation, history, details, and pending cancellation. Per-scan findings retrieval is planned separately.
 
 The gateway is for trusted local access in this module. Workload identity, OPA enforcement, authorized Orchestrator calls, other application schemas, and scan execution are deferred to their assigned modules.
