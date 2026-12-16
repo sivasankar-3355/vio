@@ -4,7 +4,10 @@ import { validators } from './database-validators.mjs';
 const index = (name, key, options = {}) => ({ name, key, ...options });
 const partial = (field) => ({ partialFilterExpression: { [field]: { $exists: true } } });
 const indexes = {
-  scans: [],
+  scans: [
+    { name: 'scan_history_order', key: { createdAt: -1, _id: -1 } },
+    { name: 'scan_history_status_order', key: { status: 1, createdAt: -1, _id: -1 } },
+  ],
   execution_authorizations: [
     index('scan_idempotency_unique', { scanId: 1, idempotencyKey: 1 }, { unique: true }),
   ],

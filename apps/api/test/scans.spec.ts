@@ -36,7 +36,10 @@ describe('authoritative scan scope', () => {
     async (field) => {
       const insert = vi.fn<ScanRepository['insert']>();
       await expect(
-        createScanService({ insert }).create({ ...input, [field]: null }),
+        createScanService({ insert, listSummaries: vi.fn(), findSummaryById: vi.fn() }).create({
+          ...input,
+          [field]: null,
+        }),
       ).rejects.toMatchObject({
         code: 'INVALID_SCAN_INPUT',
       });
@@ -84,6 +87,51 @@ describe('scan creation and repository boundary', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     await connection.destroy();
+  });
+
+  it('uses a bounded, projected history query with an allowlisted equality filter', async () => {
+    const client = new mongo.MongoClient('mongodb://127.0.0.1:27017');
+    const cursor = client.db().collection('scans').find();
+    vi.spyOn(cursor, 'toArray').mockResolvedValue([]);
+    const find = vi.spyOn(connection.collection('scans'), 'find').mockReturnValue(cursor);
+    await expect(
+      repository.listSummaries({ page: 2, limit: 5, status: 'RUNNING' }),
+    ).resolves.toEqual([]);
+    expect(find).toHaveBeenCalledExactlyOnceWith(
+      { status: 'RUNNING' },
+      expect.objectContaining({
+        sort: { createdAt: -1, _id: -1 },
+        skip: 5,
+        limit: 6,
+        maxTimeMS: 2000,
+        allowDiskUse: false,
+        projection: {
+          _id: 1,
+          'repository.canonicalUrl': 1,
+          status: 1,
+          createdAt: 1,
+          startedAt: 1,
+          completedAt: 1,
+          'snapshot.commitSha': 1,
+        },
+      }),
+    );
+  });
+
+  it.each([
+    { page: 1, limit: 20, status: { $ne: null } },
+    { page: 1, limit: 20, sort: 'status' },
+    { page: [1], limit: 20 },
+    { page: 102, limit: 100 },
+  ])('blocks malformed internal history query %j before MongoDB', async (input) => {
+    const find = vi.spyOn(connection.collection('scans'), 'find');
+    // Exercise the runtime boundary with invalid JavaScript input.
+    await expect(
+      Reflect.apply(repository.listSummaries, repository, [input]),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+    expect(find).not.toHaveBeenCalled();
   });
 
   it('generates unique v4 identifiers and persists only authorized initial fields', async () => {

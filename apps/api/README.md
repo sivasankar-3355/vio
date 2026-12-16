@@ -17,11 +17,11 @@ apps/api/
 │   ├── app.ts              # Express factory and middleware composition
 │   ├── main.ts             # Configuration, HTTP listener, and shutdown
 │   ├── config/             # Environment schema and structured logging
-│   ├── controllers/        # Health and scan creation responses
+│   ├── controllers/        # Health and scan responses
 │   ├── errors/             # Application error contract
 │   ├── middleware/         # Request validation and error responses
 │   ├── routes/             # Health and versioned scan routing
-│   ├── scans/              # Internal scan policy, persistence and creation
+│   ├── scans/              # Scan policy, history, persistence and service
 │   └── validators/         # GitHub repository URL parsing
 └── test/                   # Offline tests and opt-in MongoDB integration tests
 ```
@@ -120,6 +120,39 @@ After MongoDB acknowledges the insert, the API returns `201 Created` with the se
 Errors use the `{ "error": { "code": "...", "message": "...", "requestId": "..." } }` envelope. Responses and operational logs omit raw exceptions, request bodies and credentials.
 
 Each accepted request creates a distinct record, even for the same repository. The default limit is 120 requests per direct peer IP per minute, with a 100 KB JSON body limit. Request rate limiting provides process-local throttling. Scan admission, storage and execution quotas, and distributed abuse controls remain deferred. Keep this endpoint on trusted loopback access and require appropriate access and abuse controls before any public exposure.
+
+## Read scan history and details
+
+`GET /api/v1/scans` returns HTTP `200` and `{ "data": [], "page": 1, "limit": 20, "hasNextPage": false }` when no records match the requested page. A populated `data` array contains scan DTOs in descending creation time, with descending scan UUID as the unique tie-breaker.
+
+| Query parameter | Accepted values |
+| --- | --- |
+| `page` | Positive decimal integer from 1 to 1,000. Defaults to 1. |
+| `limit` | Positive decimal integer from 1 to 100. Defaults to 20. |
+| `status` | Optional exact lifecycle state. See the status table below. |
+
+The maximum offset is 10,000, computed as `(page - 1) * limit`. The history query string is limited to 128 characters. Query keys and values use their literal ASCII spellings. The API validates the raw query before numeric conversion, independently of Express's simple query parser. Duplicate keys, encoded or nested keys and values, alternate decimal spellings such as leading zeros or exponents, empty values, unsupported fields, arbitrary sorts, and projections are rejected. MongoDB receives only an explicit status equality filter or an empty filter and a fixed projection.
+
+The repository reads up to `limit + 1` records and the response omits the extra record. `hasNextPage` is true only when another record exists and the next page stays within the allowed window. The API does not count the collection. Offset pagination scans past earlier matching index entries, so deeper pages cost more. Concurrent inserts or status changes can shift rows across page boundaries, causing repeats or omissions across requests.
+
+`GET /api/v1/scans/:scanId` returns one scan DTO with HTTP `200`. The ID must match the existing lowercase UUID v4 contract. Query parameters are unsupported for details. Both DTOs expose `scanId`, `repositoryUrl`, `status`, and UTC ISO `createdAt`. They include `startedAt`, `completedAt`, and `commitSha` when available. They omit scope, internal database fields, artifact identifiers, and findings or remediation data.
+
+| HTTP status | Error code |
+| --- | --- |
+| `400` | `VALIDATION_ERROR` for invalid query syntax, limits or scan ID |
+| `404` | `SCAN_NOT_FOUND` for a valid ID with no stored record |
+| `429` | `RATE_LIMIT_EXCEEDED` |
+| `503` | `SCAN_STORAGE_ERROR` when MongoDB reads fail or exceed their time limit |
+| `500` | `INTERNAL_ERROR` for unexpected errors outside the storage path |
+
+Both reads use the existing middleware and restricted scan-role credential, with a two-second MongoDB execution limit in addition to the connection and socket settings. History reads disable disk-backed sorting. Install the two compound history indexes using the existing administrative provisioning command before serving these endpoints on an existing database. The application only needs its existing collection permissions. [Database security inventory](../../docs/database-security.md#validators-and-indexes).
+
+Anyone who can reach the public API can read scan records. These loopback endpoints assume a trusted single-user environment. UUID validation checks syntax and provides no object-level authorization. The endpoints are unsuitable as authenticated workload interfaces. Internal scan-scoped authorization remains deferred to the workload identity and authorization module.
+
+```sh
+curl -i 'http://127.0.0.1:3000/api/v1/scans?page=1&limit=20&status=ACCEPTED'
+curl -i 'http://127.0.0.1:3000/api/v1/scans/79db5800-f0e2-4e01-aed6-01e6b1ca1434'
+```
 
 ## Internal scan records
 

@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { createScan } from '../controllers/scans';
+import { createScan, getScan, listScans } from '../controllers/scans';
 import { AppError } from '../errors/app-error';
 import { validateRequest } from '../middleware/validate-request';
-import { scanCreationInput } from '../scans/scan-policy';
+import { scanHistoryRequestQuery } from '../scans/scan-history';
+import { scanCreationInput, scanIdentifier } from '../scans/scan-policy';
 import type { createScanService } from '../scans/scan-service';
 
 const scanRequest = z.object({ body: scanCreationInput, query: z.strictObject({}) });
@@ -22,6 +23,19 @@ export function createScanRouter(scans: ReturnType<typeof createScanService>): R
     },
     validateRequest(scanRequest),
     createScan(scans),
+  );
+  router.get(
+    '/scans',
+    validateRequest(z.object({ query: scanHistoryRequestQuery }), { rawQuery: true }),
+    listScans(scans),
+  );
+  router.get(
+    '/scans/:scanId',
+    validateRequest(
+      z.object({ params: z.strictObject({ scanId: scanIdentifier }), query: z.literal('') }),
+      { rawQuery: true },
+    ),
+    getScan(scans),
   );
   return router;
 }

@@ -4,6 +4,9 @@ import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import { SCAN_ACTION_IDS } from '@vio/shared-types';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { parseEnvironment } from '../../../apps/api/src/config/env';
+import { createLogger } from '../../../apps/api/src/config/logger';
+import { startGateway } from '../../../apps/api/src/server';
 import { artifactFixtures } from '../../../apps/finding-processing/test/artifact-fixtures';
 import {
   findingFixture,
@@ -17,6 +20,7 @@ const adminClients = [];
 const runtimeClients = [];
 const dbByRole = new Map();
 let admin;
+let apiUri;
 const connect = async (username, password, authSource, clients) => {
   const client = new mongoose.mongo.MongoClient('mongodb://127.0.0.1:27017', {
     auth: { username, password },
@@ -55,6 +59,11 @@ beforeAll(async () => {
     const apiPassword = randomBytes(32).toString('hex');
     await provisionDatabase(admin, { username: 'runtime_api', password: apiPassword });
     await provisionDatabase(admin, { username: 'runtime_api' });
+    apiUri = new URL('mongodb://127.0.0.1:27017');
+    apiUri.username = 'runtime_api';
+    apiUri.password = apiPassword;
+    apiUri.pathname = '/' + databaseName;
+    apiUri.searchParams.set('authSource', databaseName);
     for (const role of Object.keys(roles)) {
       const api = role === 'vio_api_scans';
       const username = api ? 'runtime_api' : 'runtime_' + role;
@@ -178,6 +187,108 @@ const fixtures = {
 const collection = (role, name) => dbByRole.get(role).collection(name);
 const denied = { code: 13 };
 const invalid = { code: 121 };
+
+it('serves indexed history and details through the restricted API in the isolated database', async () => {
+  const config = { ...parseEnvironment({ MONGODB_URI: apiUri.href }), PORT: 0 };
+  const gateway = await startGateway(config, createLogger('silent'), new AbortController().signal);
+  const ids = Array.from({ length: 8 }, () => randomUUID())
+    .sort()
+    .reverse();
+  const records = collection(apiRole, 'scans');
+  try {
+    const address = gateway.server.address();
+    const get = (suffix = '') =>
+      fetch('http://127.0.0.1:' + address.port + '/api/v1/scans' + suffix);
+    const empty = await get();
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual({ data: [], page: 1, limit: 20, hasNextPage: false });
+
+    const base = fixtures.scans[1];
+    const createdAt = new Date('2026-01-01T00:00:00Z');
+    const completedAt = new Date('2026-01-01T00:00:10Z');
+    const completed = {
+      ...base,
+      status: 'COMPLETED',
+      createdAt,
+      updatedAt: completedAt,
+      startedAt: createdAt,
+      completedAt,
+      snapshot: { commitSha: 'a'.repeat(40), artifactId: randomUUID() },
+    };
+    const completedIds = ids.slice(0, 2);
+    await records.insertMany([
+      ...[...completedIds].reverse().map((_id) => ({ ...completed, _id })),
+      ...ids.slice(2).map((_id, i) => {
+        const date = new Date('2026-01-02T00:00:00Z');
+        date.setUTCMilliseconds(i);
+        return { ...base, _id, createdAt: date, updatedAt: date };
+      }),
+    ]);
+
+    const expected = (scanId) => ({
+      scanId,
+      repositoryUrl: base.repository.canonicalUrl,
+      status: 'COMPLETED',
+      createdAt: createdAt.toISOString(),
+      startedAt: createdAt.toISOString(),
+      completedAt: completedAt.toISOString(),
+      commitSha: completed.snapshot.commitSha,
+    });
+    const all = await get('?limit=2');
+    expect(all.status).toBe(200);
+    expect(await all.json()).toMatchObject({
+      data: [
+        { scanId: ids[7], status: 'ACCEPTED' },
+        { scanId: ids[6], status: 'ACCEPTED' },
+      ],
+      page: 1,
+      limit: 2,
+      hasNextPage: true,
+    });
+    for (const [index, scanId] of completedIds.entries()) {
+      const page = index + 1;
+      const response = await get('?status=COMPLETED&limit=1&page=' + page);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        data: [expected(scanId)],
+        page,
+        limit: 1,
+        hasNextPage: page === 1,
+      });
+    }
+    const details = await get('/' + completedIds[0]);
+    expect(details.status).toBe(200);
+    expect(await details.json()).toEqual(expected(completedIds[0]));
+    expect((await get('/' + randomUUID())).status).toBe(404);
+
+    const projection = {
+      _id: 1,
+      'repository.canonicalUrl': 1,
+      status: 1,
+      createdAt: 1,
+      startedAt: 1,
+      completedAt: 1,
+      'snapshot.commitSha': 1,
+    };
+    for (const [filter, index] of [
+      [{}, 'scan_history_order'],
+      [{ status: 'COMPLETED' }, 'scan_history_status_order'],
+    ]) {
+      const plan = await records
+        .find(filter, { projection, sort: { createdAt: -1, _id: -1 }, limit: 2, maxTimeMS: 2000 })
+        .explain('queryPlanner');
+      const winningPlan = JSON.stringify(plan.queryPlanner.winningPlan);
+      expect(winningPlan).toContain('"indexName":"' + index + '"');
+      expect(winningPlan).not.toMatch(/"stage":"(?:SORT|COLLSCAN)"/);
+    }
+  } finally {
+    try {
+      await gateway.shutdown();
+    } finally {
+      await admin.collection('scans').deleteMany({ _id: { $in: ids } });
+    }
+  }
+});
 
 it('accepts valid BSON under the six runtime roles and enforces all eight primary indexes', async () => {
   for (const [name, [role, fixture]] of Object.entries(fixtures)) {

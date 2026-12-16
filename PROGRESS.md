@@ -19,15 +19,23 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 2.6 | Complete | Append-only audit events, scan-scoped memory metadata and collection permissions |
 | 2.7 | Complete | Consolidated database provisioning, strict BSON validators, index and role verification |
 | 3.1 | Complete | Local scan creation endpoint and authoritative scope persistence |
-| 3.2–17 | Pending | Remaining scan lifecycle work through end-to-end security testing and threat model validation |
+| 3.2 | Complete | Local scan history and details endpoints |
+| 3.3–17 | Pending | Remaining scan lifecycle work through end-to-end security testing and threat model validation |
 
-Module 1 and Module 2 are complete. Module 3.1 is complete. Module 3.2 has not started.
+Modules 1 and 2 and Modules 3.1–3.2 are complete. Module 3.3 has not started.
 
 ## Scan creation and authoritative scope
 
 - `POST /api/v1/scans` accepts a JSON object containing only `repositoryUrl`. It reuses the existing GitHub URL validator, scan service and restricted MongoDB repository. Each accepted request creates a distinct UUID-backed record with a canonical repository identity, the eight registered maximum-scope operations and server timestamps. The response is `201 Created` with `scanId`, `repositoryUrl`, `status` and `createdAt`. The initial `ACCEPTED` state follows Architecture v1.0 and the existing schema.
 - The endpoint runs behind existing request ID, logging, Helmet, CORS, body limit, rate limit and error middleware. The default process-local limit is 120 requests per IP per minute. Local loopback access remains the deployment boundary. Repository visibility, checkout SSRF protection, scan quotas and public access controls remain deferred. Scan creation ends at persistence. Authorized initiation, checkout, worker execution and snapshot binding remain disabled.
 - All 156 offline API tests passed, including 30 new HTTP cases. All six live scan integration tests passed, including the HTTP-to-MongoDB path with the restricted API account. All 18 Module 2.7 live regression tests passed. Uncached workspace verification passed formatting, lint, type checks, tests and all 11 builds. The dependency audit gate passed with eight low and four moderate development advisories. Architecture v1.0 is unchanged.
+
+## Scan history and details
+
+- Added `GET /api/v1/scans` and `GET /api/v1/scans/:scanId`. History validates the raw query and accepts only bounded page, limit, and existing scan status values. It uses a fixed newest-first order, fetches one extra row to detect another page within the allowed window, and makes no total-count query. Both endpoints project and return only the documented public fields, including optional lifecycle timestamps and the commit SHA when present.
+- Added the unfiltered and status-filtered history indexes through existing administrative provisioning. Provisioning succeeded twice on the local instance with the existing role grants. Live MongoDB query plans used the intended indexes without a blocking sort. The isolated HTTP-to-MongoDB test used the restricted API identity.
+- All 198 offline API tests passed, including 37 new HTTP cases and five repository tests. The six live scan regression tests and 19 live database integration tests passed. Uncached workspace verification passed formatting, lint, type checks, tests, and all 11 builds. The dependency audit gate passed with the existing eight low and four moderate development advisories.
+- These reads remain unauthenticated and trusted-local. Anyone who can reach the API can read scan records. Offset pagination can repeat or omit rows across requests if records are inserted or change status. Workload authorization, assessment execution, cancellation, findings and remediation retrieval are deferred. Architecture v1.0 is unchanged.
 
 ## Database indexes, access controls and validation
 

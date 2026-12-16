@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { AppError } from '../errors/app-error';
 import { parseGitHubRepositoryUrl } from '../validators/repository-url';
 
+export const scanIdentifier = z.uuidv4().refine((value) => value === value.toLowerCase());
+
 export const scanCreationInput = z.strictObject({ repositoryUrl: z.string() });
 
 export function buildScanScope(input: unknown): ScanScope {

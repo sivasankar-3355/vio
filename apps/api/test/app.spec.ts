@@ -225,6 +225,192 @@ describe('POST /api/v1/scans', () => {
   });
 });
 
+describe('scan read APIs', () => {
+  const scanId = '79db5800-f0e2-4e01-aed6-01e6b1ca1434';
+  const scan = {
+    scanId,
+    repositoryUrl: 'https://github.com/example/project',
+    status: 'COMPLETED' as const,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    startedAt: new Date('2026-01-01T00:00:01Z'),
+    completedAt: new Date('2026-01-01T00:00:02Z'),
+    commitSha: 'a'.repeat(40),
+    _id: 'internal-db-field',
+    allowedActions: ['internal-scope'],
+    snapshot: { artifactId: 'internal-artifact' },
+    __v: 0,
+  };
+  const publicScan = {
+    scanId,
+    repositoryUrl: scan.repositoryUrl,
+    status: scan.status,
+    createdAt: scan.createdAt.toISOString(),
+    startedAt: scan.startedAt.toISOString(),
+    completedAt: scan.completedAt.toISOString(),
+    commitSha: scan.commitSha,
+  };
+
+  async function startReads(environment: NodeJS.ProcessEnv = {}) {
+    const repository = {
+      insert: vi.fn(),
+      listSummaries: vi.fn().mockResolvedValue([]),
+      findSummaryById: vi.fn().mockResolvedValue(scan),
+    };
+    const app = await startTestApp(environment, createScanRouter(createScanService(repository)));
+    return { ...app, ...repository };
+  }
+
+  it('returns an empty page with the defaults and existing security headers', async () => {
+    const app = await startReads();
+    const response = await app.fetch('/api/v1/scans', { headers: { Origin: allowedOrigin } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-request-id')).toMatch(uuid);
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.headers.get('access-control-allow-origin')).toBe(allowedOrigin);
+    expect(await response.json()).toEqual({ data: [], page: 1, limit: 20, hasNextPage: false });
+    expect(app.listSummaries).toHaveBeenCalledExactlyOnceWith({ page: 1, limit: 20 });
+  });
+
+  it('filters, returns only the requested rows and reports whether another page is available', async () => {
+    const app = await startReads();
+    app.listSummaries.mockResolvedValueOnce([scan, scan]);
+    const response = await app.fetch('/api/v1/scans?page=2&limit=1&status=COMPLETED');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: [publicScan],
+      page: 2,
+      limit: 1,
+      hasNextPage: true,
+    });
+    expect(app.listSummaries).toHaveBeenCalledExactlyOnceWith({
+      page: 2,
+      limit: 1,
+      status: 'COMPLETED',
+    });
+  });
+
+  it('accepts each pagination boundary and stops advertising pages outside the window', async () => {
+    const app = await startReads();
+    app.listSummaries.mockResolvedValueOnce(Array.from({ length: 101 }, () => scan));
+    const response = await app.fetch('/api/v1/scans?page=101&limit=100');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: Array.from({ length: 100 }, () => publicScan),
+      page: 101,
+      limit: 100,
+      hasNextPage: false,
+    });
+    const lastPage = await app.fetch('/api/v1/scans?page=1000&limit=1');
+    expect(lastPage.status).toBe(200);
+    expect(app.listSummaries.mock.calls).toEqual([
+      [{ page: 101, limit: 100 }],
+      [{ page: 1000, limit: 1 }],
+    ]);
+  });
+
+  it('exposes only approved detail fields', async () => {
+    const app = await startReads();
+    const response = await app.fetch('/api/v1/scans/' + scanId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(publicScan);
+    expect(app.findSummaryById).toHaveBeenCalledExactlyOnceWith(scanId);
+  });
+
+  it.each([
+    'page=-1',
+    'page=0',
+    'limit=0',
+    'page=1.5',
+    'limit=1e2',
+    'page=01',
+    'page=+1',
+    'page=1001',
+    'page=102&limit=100',
+    'limit=101',
+    'status=PENDING',
+    'status=',
+    'page=1&page=2',
+    'page=1&page=1',
+    'page=1&%70age=2',
+    'limit=%31',
+    'page[]=1',
+    'status[nested][name]=RUNNING',
+    'status%5B%24ne%5D=FAILED',
+    '%24where=value',
+    'sort=createdAt',
+    'projection=snapshot',
+    'unknown=1',
+    'page=1&&limit=2',
+    'page=1&',
+    'page',
+    'page=' + '9'.repeat(129),
+  ])('rejects ambiguous or unsupported raw query %s before repository calls', async (query) => {
+    const app = await startReads();
+    await expectError(
+      await app.fetch('/api/v1/scans?' + query),
+      400,
+      'VALIDATION_ERROR',
+      'Invalid request',
+    );
+    expect(app.listSummaries).not.toHaveBeenCalled();
+  });
+
+  it.each(['invalid', '79DB5800-F0E2-4E01-AED6-01E6B1CA1434', '%ZZ', scanId + '?sort=createdAt'])(
+    'rejects invalid details input %s before repository calls',
+    async (suffix) => {
+      const app = await startReads();
+      await expectError(
+        await app.fetch('/api/v1/scans/' + suffix),
+        400,
+        'VALIDATION_ERROR',
+        'Invalid request',
+      );
+      expect(app.findSummaryById).not.toHaveBeenCalled();
+    },
+  );
+
+  it('sanitizes unexpected errors and rate limits reads', async () => {
+    const app = await startReads({ RATE_LIMIT_MAX_REQUESTS: '1' });
+    app.listSummaries.mockRejectedValueOnce(new Error('mongodb://fixture:secret@internal-host'));
+    await expectError(
+      await app.fetch('/api/v1/scans?status=RUNNING'),
+      500,
+      'INTERNAL_ERROR',
+      'Internal server error',
+    );
+    await expectError(
+      await app.fetch('/api/v1/scans/' + scanId),
+      429,
+      'RATE_LIMIT_EXCEEDED',
+      'Too many requests',
+    );
+    expect(app.findSummaryById).not.toHaveBeenCalled();
+    expect(app.logLines.join('')).not.toMatch(/secret|internal-host|status=RUNNING/);
+  });
+
+  it('maps missing records and database failures to sanitized HTTP responses', async () => {
+    const connection = mongoose.createConnection();
+    try {
+      const findOne = vi.spyOn(connection.collection('scans'), 'findOne');
+      findOne.mockResolvedValueOnce(null);
+      findOne.mockRejectedValueOnce(new Error('mongodb://fixture:secret@internal-host'));
+      const router = createScanRouter(createScanService(createScanRepository(connection)));
+      const app = await startTestApp({}, router);
+      const path = '/api/v1/scans/' + scanId;
+      await expectError(await app.fetch(path), 404, 'SCAN_NOT_FOUND', 'Scan not found');
+      await expectError(
+        await app.fetch(path),
+        503,
+        'SCAN_STORAGE_ERROR',
+        'Scan storage unavailable',
+      );
+      expect(app.logLines.join('')).not.toMatch(/secret|internal-host/);
+    } finally {
+      await connection.destroy();
+    }
+  });
+});
+
 async function expectError(response: Response, status: number, code: string, message: string) {
   expect(response.status).toBe(status);
   const requestId = response.headers.get('x-request-id');

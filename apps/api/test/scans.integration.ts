@@ -170,6 +170,8 @@ describe('authoritative scans in local MongoDB', () => {
     const indexes = await admin.db('vio').collection('scans').indexes();
     expect(indexes.map(({ name, key }) => ({ name, key }))).toEqual([
       { name: '_id_', key: { _id: 1 } },
+      { name: 'scan_history_order', key: { createdAt: -1, _id: -1 } },
+      { name: 'scan_history_status_order', key: { status: 1, createdAt: -1, _id: -1 } },
     ]);
   });
 

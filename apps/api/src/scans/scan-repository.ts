@@ -11,7 +11,8 @@ import { Schema, mongo, type Connection } from 'mongoose';
 import { z } from 'zod';
 import { AppError } from '../errors/app-error';
 import { parseGitHubRepositoryUrl } from '../validators/repository-url';
-import { canTransition, isTerminal } from './scan-policy';
+import { scanHistoryQuery, type ScanHistoryQuery } from './scan-history';
+import { canTransition, isTerminal, scanIdentifier } from './scan-policy';
 
 interface ScanDocument extends ScanScope {
   _id: ScanId;
@@ -27,16 +28,49 @@ export interface ScanRecord extends Omit<ScanDocument, '_id'> {
   readonly scanId: ScanId;
 }
 
+export interface ScanSummary {
+  scanId: ScanId;
+  repositoryUrl: string;
+  status: ScanStatus;
+  createdAt: Date;
+  startedAt?: Date;
+  completedAt?: Date;
+  commitSha?: string;
+}
+
+interface ScanSummaryDocument {
+  _id: ScanId;
+  repository: Pick<ScanScope['repository'], 'canonicalUrl'>;
+  status: ScanStatus;
+  createdAt: Date;
+  startedAt?: Date;
+  completedAt?: Date;
+  snapshot?: Pick<SnapshotReference, 'commitSha'>;
+}
+
+const summaryProjection = {
+  _id: 1,
+  'repository.canonicalUrl': 1,
+  status: 1,
+  createdAt: 1,
+  startedAt: 1,
+  completedAt: 1,
+  'snapshot.commitSha': 1,
+} as const;
+
+const readMaxTimeMs = 2_000;
+
 export interface ScanRepository {
   insert(scanId: ScanId, scope: ScanScope): Promise<ScanRecord>;
   findById(scanId: ScanId): Promise<ScanRecord>;
+  findSummaryById(scanId: ScanId): Promise<ScanSummary>;
+  listSummaries(query: ScanHistoryQuery): Promise<ScanSummary[]>;
   transition(
     scanId: ScanId,
     change: { expected: ScanStatus; next: ScanStatus },
   ): Promise<ScanRecord>;
 }
 
-const uuid = z.uuidv4().refine((value) => value === value.toLowerCase());
 const repositoryIdentity = z
   .strictObject({ canonicalUrl: z.string(), owner: z.string(), repository: z.string() })
   .refine(({ canonicalUrl, owner, repository }) => {
@@ -90,7 +124,7 @@ const scanSchema = new Schema<ScanDocument>(
       type: String,
       required: true,
       immutable: true,
-      validate: (value: string) => uuid.safeParse(value).success,
+      validate: (value: string) => scanIdentifier.safeParse(value).success,
     },
     repository: {
       type: repositorySchema,
@@ -130,7 +164,7 @@ const scanSchema = new Schema<ScanDocument>(
 );
 
 function checkedId(input: unknown): ScanId {
-  const result = uuid.safeParse(input);
+  const result = scanIdentifier.safeParse(input);
   if (!result.success) throw new AppError(400, 'INVALID_SCAN_ID', 'Invalid scan identifier');
   return result.data;
 }
@@ -163,6 +197,18 @@ function toRecord(document: ScanDocument): ScanRecord {
     ...(snapshot && {
       snapshot: { commitSha: snapshot.commitSha, artifactId: snapshot.artifactId },
     }),
+  };
+}
+
+function toSummary(document: ScanSummaryDocument): ScanSummary {
+  return {
+    scanId: document._id,
+    repositoryUrl: document.repository.canonicalUrl,
+    status: document.status,
+    createdAt: document.createdAt,
+    ...(document.startedAt && { startedAt: document.startedAt }),
+    ...(document.completedAt && { completedAt: document.completedAt }),
+    ...(document.snapshot?.commitSha && { commitSha: document.snapshot.commitSha }),
   };
 }
 
@@ -207,6 +253,36 @@ export function createScanRepository(connection: Connection): ScanRepository {
       return toRecord(document);
     },
     findById,
+    async findSummaryById(scanId) {
+      const id = checkedId(scanId);
+      const document = await runQuery(() =>
+        model
+          .findOne({ _id: id }, summaryProjection)
+          .maxTimeMS(readMaxTimeMs)
+          .lean<ScanSummaryDocument>()
+          .exec(),
+      );
+      if (!document) throw new AppError(404, 'SCAN_NOT_FOUND', 'Scan not found');
+      return toSummary(document);
+    },
+    async listSummaries(query) {
+      const parsed = scanHistoryQuery.safeParse(query);
+      if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid request');
+      const { page, limit, status } = parsed.data;
+      const documents = await runQuery(() =>
+        model.collection
+          .find<ScanSummaryDocument>(status === undefined ? {} : { status }, {
+            projection: summaryProjection,
+            sort: { createdAt: -1, _id: -1 },
+            skip: (page - 1) * limit,
+            limit: limit + 1,
+            maxTimeMS: readMaxTimeMs,
+            allowDiskUse: false,
+          })
+          .toArray(),
+      );
+      return documents.map(toSummary);
+    },
     async transition(scanId, change) {
       const id = checkedId(scanId);
       const parsed = statusChange.safeParse(change);

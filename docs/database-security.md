@@ -36,7 +36,7 @@ Every implemented collection requires a lowercase UUID v4 string in `_id` and us
 
 | Collection | Validated BSON fields and relationships | Secondary indexes |
 | --- | --- | --- |
-| `scans` | Repository shape, ordered registered scope, status, dates, optional paired snapshot fields | None |
+| `scans` | Repository shape, ordered registered scope, status, dates, optional paired snapshot fields | `scan_history_order` on `(createdAt DESC, _id DESC)`<br>`scan_history_status_order` on `(status, createdAt DESC, _id DESC)` |
 | `execution_authorizations` | Scan and repository, action equals worker, scanner-only snapshot, bounded idempotency key and workload, dates with expiry after authorization | Unique `scan_idempotency_unique` on `(scanId, idempotencyKey)` |
 | `execution_states` | Status, bounded integer attempt count, dates, optional job and safe failure code | None |
 | `findings` | Scan and execution, snapshot, category and matching location and provenance, severity and confidence, bounded evidence and risk, redacted secret evidence shape, SHA-256 fingerprint, dates | Unique `scan_fingerprint_unique` on `(scanId, fingerprint)`<br>`finding_execution` on `executionId` |
@@ -45,7 +45,7 @@ Every implemented collection requires a lowercase UUID v4 string in `_id` and us
 | `audit_events` | Event type and matching category, bounded producer and actor, optional scan, execution and correlation fields, bounded resource, safe codes, dates and schema version | Partial `audit_scan_recording` on `(scanId, recordedAt DESC)`<br>Partial `audit_execution_recording` on `(executionId, recordedAt DESC)`<br>Partial `audit_trace` and `audit_request` on the respective correlation IDs |
 | `memory_metadata` | Scan scope, source variant, untrusted classification, status, dates, optional SHA-256 hash and opaque point reference | `memory_scan_status` on `(scanId, status, _id)`<br>Partial unique `memory_point_unique` on `semanticStorage.pointId` |
 
-Current writes and reads use primary keys, deduplication keys, and stable scoped ordering. The leading index key in `scan_idempotency_unique` serves scan-association lookup. Scan history, reconciliation, severity filtering and expiry query indexes can be evaluated once their filters and sort orders exist. There are no indexes over free-text evidence.
+Current writes and reads use primary keys, deduplication keys, and stable scoped ordering. The leading index key in `scan_idempotency_unique` serves scan-association lookup. Scan history uses the two compound indexes for descending creation time and UUID ordering. The status-filtered query uses equality on the leading status key. Scan details use the primary index. Evaluate reconciliation, severity filtering and expiry query indexes once their filters and sort orders exist. There are no indexes over free-text evidence.
 
 ### Future storage
 

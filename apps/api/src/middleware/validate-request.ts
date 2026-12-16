@@ -2,13 +2,22 @@ import type { RequestHandler } from 'express';
 import type { z } from 'zod';
 import { AppError } from '../errors/app-error';
 
-export function validateRequest<Schema extends z.ZodType>(schema: Schema): RequestHandler {
+export function validateRequest<Schema extends z.ZodType>(
+  schema: Schema,
+  { rawQuery = false }: { rawQuery?: boolean } = {},
+): RequestHandler {
   return (request, response, next) => {
     const body: unknown = request.body;
+    const queryStart = request.originalUrl.indexOf('?');
+    const query = rawQuery
+      ? queryStart === -1
+        ? ''
+        : request.originalUrl.slice(queryStart + 1)
+      : request.query;
     const result = schema.safeParse({
       body,
       params: request.params,
-      query: request.query,
+      query,
     });
 
     if (!result.success) {
