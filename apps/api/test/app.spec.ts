@@ -13,6 +13,7 @@ import {
   createFindingRepository,
   type FindingRepository,
 } from '../src/findings/finding-repository';
+import { toFindingResponse } from '../src/findings/finding-response';
 import { createFindingRouter } from '../src/routes/findings';
 import { validateRequest } from '../src/middleware/validate-request';
 import { createScanRouter } from '../src/routes/scans';
@@ -158,6 +159,10 @@ describe('POST /api/v1/scans', () => {
       { repositoryUrl: 42 },
       { repositoryUrl: [input.repositoryUrl] },
       { repositoryUrl: { $ne: null } },
+      { ...input, allowedActions: ['*'] },
+      { ...input, snapshot: { artifactId: 'fixture-artifact' } },
+      { ...input, storageId: 'fixture-storage' },
+      { ...input, $set: { status: 'RUNNING' } },
       ...['unexpected', 'scanId', 'scope', 'allowedActions', 'status', 'snapshot', 'createdAt'].map(
         (field) => ({ ...input, [field]: 'caller-supplied' }),
       ),
@@ -194,6 +199,24 @@ describe('POST /api/v1/scans', () => {
     );
     expect(app.insert).not.toHaveBeenCalled();
   });
+
+  it.each(['?&&', '?scope=caller-supplied&scope=duplicate', '?scope[%24ne]=value'])(
+    'requires an empty raw creation query before storage (%s)',
+    async (query) => {
+      const app = await startScans();
+      await expectError(
+        await app.fetch('/api/v1/scans' + query, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        }),
+        400,
+        'VALIDATION_ERROR',
+        'Invalid request',
+      );
+      expect(app.insert).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects unsupported content types, invalid JSON and oversized bodies before storage', async () => {
     const app = await startScans({ REQUEST_BODY_LIMIT: '128b' });
@@ -540,7 +563,8 @@ describe('POST /api/v1/scans/:scanId/cancel', () => {
 
   it.each([
     { status: 'CANCELLED' },
-    { allowedActions: ['sast'] },
+    { allowedActions: ['*'] },
+    { storageId: 'fixture-storage' },
     { repository: scope.repository },
     { snapshot: { commitSha: 'a'.repeat(40) } },
     { completedAt: '2026-01-01T00:00:00Z' },
@@ -870,6 +894,38 @@ describe('findings routes', () => {
     app.details.mockRejectedValueOnce(new AppError(404, 'SCAN_NOT_FOUND', 'Scan not found'));
     await expectError(await app.fetch(scoped), 404, 'SCAN_NOT_FOUND', 'Scan not found');
     expect(app.list).not.toHaveBeenCalled();
+  });
+
+  it('returns eligible finding text as JSON without writing it or request credentials to logs', async () => {
+    const app = await setup();
+    const evidence = 'fixture-finding-evidence';
+    const finding = toFindingResponse(
+      {
+        _id: scanId,
+        scanId,
+        category: 'sast',
+        title: 'Synthetic finding',
+        description: 'Synthetic diagnostic',
+        severity: 'high',
+        provenance: { scannerId: 'sast' },
+        snapshot: { commitSha: 'a'.repeat(40) },
+        location: { kind: 'source', file: { path: 'main.ts', startLine: 1 } },
+        evidence: [{ kind: 'source-snippet', text: evidence }],
+      },
+      new Map(),
+    );
+    app.list.mockResolvedValueOnce({ data: [finding], page: 1, limit: 20, hasNextPage: false });
+    const response = await app.fetch(global, {
+      headers: { Authorization: 'Bearer fixture-bearer', Cookie: 'fixture=session-marker' },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(await response.json()).toMatchObject({
+      data: [{ evidence: [{ kind: 'source-snippet', text: evidence }] }],
+    });
+    const logs = app.logLines.join('');
+    expect(logs).toContain('"/findings"');
+    expect(logs).not.toMatch(/fixture-finding-evidence|fixture-bearer|session-marker/);
   });
 
   it('sanitizes storage errors and keeps the existing request limiter', async () => {

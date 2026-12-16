@@ -23,9 +23,17 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 3.3 | Complete | Authoritative lifecycle and pending scan cancellation |
 | 3.4 | Complete | Scan-specific and global findings with bounded remediation retrieval |
 | 3.5 | Complete | Internal scan API DTOs, runtime validation and disabled transport boundaries |
-| 3.6–17 | Pending | Remaining scan lifecycle work through end-to-end security testing and threat model validation |
+| 3.6 | Complete | API security regression suite, strict scan creation query validation and OWASP coverage inventory |
+| 4–17 | Pending | Workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1 and 2 and Modules 3.1–3.5 are complete. Module 3.6 has not started.
+Modules 1–3 are complete. Module 4 has not started.
+
+## API security regression testing
+
+- Documented all eight registered endpoints, implicit HTTP methods, test commands and all ten OWASP API Security Top 10 2023 categories. Verified the local access limitations and unmounted internal routes, including the absence of workload credential endpoints. See the [API security regression guide](docs/api-security-testing.md).
+- Fixed scan creation accepting a non-empty query that Express parsed as empty. The route now requires an empty raw query through the existing request validator. Offline and live tests verified rejection with no persistence side effect. Expanded tests for database query and response bounds, finding log minimization and restricted database access.
+- All 300 offline API tests and 53 live MongoDB tests passed. Live tests included nine scan, 25 database, four execution, nine finding and artifact, and six audit and memory cases. Concurrent updates preserved the winning state and timestamps. Database assertions distinguished authorization, authentication, schema validation and uniqueness error codes. Uncached workspace verification passed formatting, lint, type checking, all five Nx test targets, 160 standalone tests and all 11 builds.
+- The npm audit gate passed with eight low and five moderate development dependency entries and no high or critical findings. The audit omitting development dependencies reported zero entries. Advisory IDs and remediation options are documented. Workload identity, trusted scan assignment, OPA and audit delivery remain deferred. Architecture v1.0 is unchanged.
 
 ## Internal scan API contracts
 

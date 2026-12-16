@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { toFindingResponse, type Recommendation } from '../src/findings/finding-response';
+import {
+  recommendation as recommendationSchema,
+  toFindingResponse,
+  type Recommendation,
+} from '../src/findings/finding-response';
 
 const scanId = randomUUID();
 const findingId = randomUUID();
@@ -52,6 +56,28 @@ describe('finding response allowlist', () => {
     expect(JSON.stringify(response)).not.toMatch(
       new RegExp(hidden + '|"_id"|Over evidence response limit'),
     );
+  });
+
+  it('bounds response evidence and rejects oversized recommendation fields', () => {
+    const valid = { kind: 'source-snippet', text: 'x'.repeat(2048) };
+    const oversized = { kind: 'configuration', text: 'y'.repeat(2049) };
+    const response = toFindingResponse(
+      { ...record, evidence: [oversized, valid, valid, valid] },
+      new Map(),
+    );
+    expect(response.evidence).toEqual([valid, valid]);
+    expect(
+      recommendationSchema.safeParse({
+        ...recommendation,
+        recommendation: 'x'.repeat(8193),
+      }).success,
+    ).toBe(false);
+    expect(
+      recommendationSchema.safeParse({
+        ...recommendation,
+        codeExample: { text: 'x'.repeat(4097) },
+      }).success,
+    ).toBe(false);
   });
 
   it('excludes both scan and finding mismatches', () => {

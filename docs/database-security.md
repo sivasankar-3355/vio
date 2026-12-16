@@ -68,3 +68,5 @@ The isolated integration suite verifies both HTTP retrieval scopes, stable pagin
 ## Remaining limits
 
 Collection roles limit which resources a credential can access. A credential with `update` on a collection can still write fields outside the repository's ordinary update contract if the new document remains schema-valid. MongoDB validators check stored shape and selected within-document relationships. They cannot establish workload identity, authenticate evidence, verify cross-collection associations, compare prior lifecycle state, perform scan authorization or policy decisions, sanitize arbitrary content, or defend against prompt injection. Preserve application Zod and Mongoose validation, conditional updates, and future workload identity and OPA checks. Atomic execution claims provide a single database winner. Distributed job reconciliation is still required.
+
+The [API security regression guide](api-security-testing.md) records Module 3.6 results for restricted database and HTTP operations, authentication error codes and concurrent lifecycle tests.

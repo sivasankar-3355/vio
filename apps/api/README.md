@@ -86,7 +86,7 @@ The validator rejects credentials, non-default and ambiguous port spellings, alt
 
 ## Create a scan record
 
-`POST /api/v1/scans` accepts an `application/json` object with exactly one field, `repositoryUrl`. The field must be a nonempty string of at most 200 characters and match the GitHub URL rules above. Extra fields, caller-supplied scope or timestamps, arrays, and query parameters are rejected. The controller passes the validated body to the scan service. The repository constructs the MongoDB document from server-owned fields, preventing mass assignment.
+`POST /api/v1/scans` accepts an `application/json` object with exactly one field, `repositoryUrl`. The field must be a nonempty string of at most 200 characters and match the GitHub URL rules above. Extra fields, caller-supplied scope or timestamps, and arrays are rejected. The raw query must be empty. The controller passes the validated body to the scan service. The repository constructs the MongoDB document from server-owned fields, preventing mass assignment.
 
 ```sh
 curl -i http://127.0.0.1:3000/api/v1/scans \
@@ -257,3 +257,5 @@ The proposed `/internal/v1` namespace is reserved for authenticated workload tra
 `/api/v1` serves scan creation, history, details, pending cancellation, and findings with associated remediation recommendations.
 
 The gateway is for trusted local access in this module. Workload identity, OPA enforcement, authorized Orchestrator calls, other application schemas, and scan execution are deferred to their assigned modules.
+
+See the [API security regression guide](../../docs/api-security-testing.md) for the endpoint inventory, test commands, OWASP coverage and remaining limitations.

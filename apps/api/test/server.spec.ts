@@ -132,6 +132,24 @@ it('keeps protected scan routes unmounted in the production Gateway composition'
           }
         }
       }
+      for (const [method, path] of [
+        ['GET', '/debug'],
+        ['GET', '/metrics'],
+        ['GET', '/openapi.json'],
+        ['POST', '/api/v1/fixture/42'],
+        ['PATCH', '/api/v1/scans/' + scanId],
+        ['DELETE', '/api/v1/scans/' + scanId],
+        ['POST', '/internal/v1/workload-tokens'],
+        ['POST', '/api/v1/workload-tokens'],
+      ]) {
+        expect((await request(base + path, { method })).status).toBe(404);
+      }
+      const head = await request(base + '/health/live', { method: 'HEAD' });
+      expect(head.status).toBe(200);
+      expect(await head.text()).toBe('');
+      const options = await request(base + '/health/live', { method: 'OPTIONS' });
+      expect(options.status).toBe(200);
+      expect(options.headers.get('allow')?.split(/,\s*/).sort()).toEqual(['GET', 'HEAD']);
       expect(read).not.toHaveBeenCalled();
       expect(mutate).not.toHaveBeenCalled();
       expect(insert).not.toHaveBeenCalled();

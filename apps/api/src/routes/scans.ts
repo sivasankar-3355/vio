@@ -7,7 +7,7 @@ import { scanHistoryRequestQuery } from '../scans/scan-history';
 import { scanCreationInput, scanIdentifier } from '../scans/scan-policy';
 import type { createScanService } from '../scans/scan-service';
 
-const scanRequest = z.object({ body: scanCreationInput, query: z.strictObject({}) });
+const scanRequest = z.object({ body: scanCreationInput, query: z.literal('') });
 const scanIdRequest = z.object({
   params: z.strictObject({ scanId: scanIdentifier }),
   query: z.literal(''),
@@ -25,7 +25,7 @@ export function createScanRouter(scans: ReturnType<typeof createScanService>): R
       }
       next();
     },
-    validateRequest(scanRequest),
+    validateRequest(scanRequest, { rawQuery: true }),
     createScan(scans),
   );
   router.get(

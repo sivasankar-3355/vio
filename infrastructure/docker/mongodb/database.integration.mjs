@@ -542,6 +542,10 @@ it('serves bounded finding pages and only same-scan recommendations through the 
       hasNextPage: true,
     });
     expect(page.data).toHaveLength(1);
+    expect(await (await get('/scans/' + firstScan)).json()).toMatchObject({
+      scanId: firstScan,
+      status: 'ACCEPTED',
+    });
     expect(page.data[0].remediations).toHaveLength(1);
     expect(JSON.stringify(page)).not.toMatch(
       /"_id"|artifactId|private-artifact-reference|executionId|fingerprint/,
@@ -631,6 +635,85 @@ it('limits the API role to reads on processed results with actual authorization 
     await expect(collection(apiRole, name).findOne({ _id: randomUUID() })).rejects.toMatchObject(
       denied,
     );
+  }
+});
+
+it('rejects anonymous reads and incorrect credentials against the isolated database', async () => {
+  const anonymous = new mongoose.mongo.MongoClient('mongodb://127.0.0.1:27017', {
+    serverSelectionTimeoutMS: 3000,
+    socketTimeoutMS: 5000,
+  });
+  runtimeClients.push(anonymous);
+  await expect(
+    anonymous.db(databaseName).collection('scans').findOne({ _id: scanId }),
+  ).rejects.toMatchObject(denied);
+  await expect(
+    connect('runtime_api', randomBytes(32).toString('hex'), databaseName, runtimeClients),
+  ).rejects.toMatchObject({ code: 18 });
+});
+
+it('denies the API direct access to execution, audit and memory records with code 13', async () => {
+  const operations = [
+    ['execution_authorizations', { idempotencyKey: 'forbidden-api-update' }],
+    ['execution_states', { attemptCount: 2 }],
+    ['audit_events', { recordedAt: new Date() }],
+    ['memory_metadata', { updatedAt: new Date() }],
+  ];
+  for (const [name, fields] of operations) {
+    const records = collection(apiRole, name);
+    const filter = { _id: fixtures[name][1]._id };
+    await expect(records.findOne(filter)).rejects.toMatchObject(denied);
+    await expect(records.updateOne(filter, { $set: fields })).rejects.toMatchObject(denied);
+  }
+});
+
+it('rejects invalid create and cancel requests without changing isolated scan records', async () => {
+  const _id = randomUUID();
+  const candidateRepository = {
+    canonicalUrl: 'https://github.com/vio-test/security-' + _id,
+    owner: 'vio-test',
+    repository: 'security-' + _id,
+  };
+  const records = collection(apiRole, 'scans');
+  const original = { ...fixtures.scans[1], _id, repository: candidateRepository };
+  await records.insertOne(original);
+  const gateway = await startGateway(
+    { ...parseEnvironment({ MONGODB_URI: apiUri.href }), PORT: 0 },
+    createLogger('silent'),
+    new AbortController().signal,
+  );
+  try {
+    const address = gateway.server.address();
+    const url = 'http://127.0.0.1:' + address.port + '/api/v1/scans';
+    const send = (suffix, body) =>
+      fetch(url + suffix, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const input = { repositoryUrl: candidateRepository.canonicalUrl };
+    const invalidCreate = [
+      ['', { ...input, allowedActions: ['*'], scanId: randomUUID() }],
+      ['', { ...input, storageId: 'fixture', snapshot: { artifactId: randomUUID() } }],
+      ['', { ...input, $set: { status: 'RUNNING' } }],
+      ['?&&', input],
+    ];
+    for (const [suffix, body] of invalidCreate) {
+      expect((await send(suffix, body)).status).toBe(400);
+    }
+    const rejectedCancel = await send('/' + _id + '/cancel', {
+      status: 'RUNNING',
+      $set: { completedAt: now.toISOString() },
+    });
+    expect(rejectedCancel.status).toBe(400);
+    expect(
+      await records
+        .find({ 'repository.canonicalUrl': candidateRepository.canonicalUrl })
+        .limit(2)
+        .toArray(),
+    ).toEqual([original]);
+  } finally {
+    await gateway.shutdown();
   }
 });
 
