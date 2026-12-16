@@ -25,9 +25,19 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 3.5 | Complete | Internal scan API DTOs, runtime validation and disabled transport boundaries |
 | 3.6 | Complete | API security regression suite, strict scan creation query validation and OWASP coverage inventory |
 | 4.1 | Complete | Kubernetes ServiceAccount bootstrap, TokenReview client and verified local RBAC |
+| 4.2 | Complete | Workload Identity Issuer foundation, operation-scoped RS256 signing, public JWKS and verified local key provisioning |
 | Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1–3 and Module 4.1 are complete. The remaining workload identity and authorization work in Module 4 is pending.
+Modules 1–3 and Modules 4.1–4.2 are complete. The remaining workload identity and authorization work in Module 4 is pending.
+
+## Workload Identity Issuer foundation
+
+- Updated Architecture v1.0 only for the approved authorization amendments. OPA centrally manages workload permissions and adds `credential_issuance` to `api`, `a2a` and `operation`. The issuer enforces issuance decisions and the Tool Gateway independently enforces A2A and operation decisions. No policies or OPA client were implemented.
+- Registered the existing issuer in Nx. The loopback Express service loads explicit PKCS#8 RSA key material, publishes public verification keys, and provides bounded HTTP health and readiness endpoints with sanitized logs. The proposed `POST /internal/v1/tokens` route remains unmounted. No issuance credential can be obtained over HTTP.
+- The strict operation credential binds one scan, the Tool Gateway audience, one action, and an authoritative repository with a verified snapshot where applicable. RS256 uses `jose@6.3.1` and RSA keys of at least 2048 bits. Lifetimes default to 60 seconds and cap at 300 seconds. Rotation supports one active key and up to four verification-only keys. See the [issuer guide](apps/workload-identity-issuer/README.md).
+- Moved the Module 4.1 TokenReview verifier, client and offline tests into the issuer. The updated live Kind probe passed all reviewer and audience checks under both approved identities. The separate issuer mount probe verified non-root access to the read-only key at mode `0440`. Removed the disposable Pod, Secret and ephemeral key files.
+- All 57 issuer tests passed, including 19 relocated bootstrap tests. The built service passed a local Nx serve smoke test. Uncached workspace verification passed formatting, lint, type checks, tests and all 12 builds. The npm audit found eight low and five moderate entries, zero high or critical, and zero entries in the production dependency tree. Live MongoDB integration tests were outside this module’s verification.
+- Trusted scan assignment, authenticated application TLS, centralized policy composition and enforcement, receiver verification, delegation, replay controls, and verifier cache invalidation remain pending. No credential-bearing communication or runtime deployment was enabled.
 
 ## Kubernetes workload identity bootstrap
 
@@ -204,12 +214,12 @@ The underlying advisories are [GHSA-4x64-245j-54h4](https://github.com/advisorie
 
 - Assess public GitHub repositories in a trusted local deployment. Use deterministic checkout and discovery before model-assisted planning.
 - Keep three AI agents: Orchestrator, Repository Intelligence, and Remediation. Remediation is read-only and recommendation-only. Checkout and scanner workers are deterministic Kubernetes Jobs.
-- Separate workflow coordination from authorization. Receiving services enforce API decisions. The Tool Gateway enforces A2A and operation decisions with OPA. The Workload Identity Issuer provides short-lived scan-scoped JWTs, and the Worker Dispatcher validates queued work independently.
+- Separate workflow coordination from authorization. Receiving services enforce API decisions. The Tool Gateway enforces A2A and operation decisions with OPA. The Workload Identity Issuer enforces credential issuance decisions for short-lived operation JWTs. The Worker Dispatcher validates queued work independently.
 - Use MongoDB for scan data and temporary GridFS snapshots and artifacts. Use Redis and BullMQ for reference-only execution and results queues. Use Qdrant only when vector retrieval is required. Develop on Kind before deploying to EKS. Begin basic auditing in Module 4.
 
 ## Outstanding design decisions
 
-- Workload authentication bootstrap, exact JWT claim semantics, token exchange and delegation, and signing key distribution and rotation.
+- Trusted scan assignment, application TLS provisioning, token exchange and delegation, production JWT verification, live JWKS trust and cache invalidation.
 - GridFS archive and metadata formats, transfer limits, authorized retrieval contracts, retention, and cleanup.
 - Worker result and status contracts, retry and reconciliation behavior, and persistence interfaces.
 - Concrete native admission rules and restricted checkout and scanner egress mechanisms.
@@ -217,7 +227,7 @@ The underlying advisories are [GHSA-4x64-245j-54h4](https://github.com/advisorie
 
 ## Known issues and limitations
 
-- Nx discovers the Angular dashboard, Express API Gateway, and nine shared libraries. Tool Gateway, Worker Dispatcher and Finding Processing have persistence source and tests outside the Nx graph. The remaining application and worker placeholders contain documentation only. The local MongoDB Compose environment is available. Cluster infrastructure and production runtime controls are planned.
+- Nx discovers the Angular dashboard, Express API Gateway, Workload Identity Issuer, and nine shared libraries. Tool Gateway, Worker Dispatcher and Finding Processing have persistence source and tests outside the Nx graph. The remaining application and worker placeholders contain documentation only. The local MongoDB Compose environment is available. Cluster infrastructure and production runtime controls are planned.
 - Development advisories remain open. See the [audit baseline](#dependency-audit-baseline).
 - A future publicly exposed deployment requires access and abuse controls beyond the trusted-local design.
 

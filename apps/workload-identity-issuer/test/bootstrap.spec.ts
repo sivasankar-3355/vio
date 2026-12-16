@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createBootstrapAuthenticator } from '../src/internal/bootstrap/authenticate';
+import { createBootstrapAuthenticator } from '../src/bootstrap/authenticate';
 
 const credential = 'header.payload.signature';
 const issuer = 'vio-workload-identity-issuer';

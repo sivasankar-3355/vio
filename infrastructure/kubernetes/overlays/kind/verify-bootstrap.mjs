@@ -168,7 +168,7 @@ const tokenAt = (pod, path) => exec(pod, ['cat', path]).trim();
 const loadReviewer = (pod) => {
   for (const file of ['authenticate.js', 'token-review.js']) {
     const source = readFileSync(
-      new URL(`../../../../dist/apps/api/internal/bootstrap/${file}`, import.meta.url),
+      new URL(`../../../../dist/apps/workload-identity-issuer/bootstrap/${file}`, import.meta.url),
     );
     exec(
       pod,

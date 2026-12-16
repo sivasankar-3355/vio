@@ -1,13 +1,13 @@
 # Vio component boundaries
 
-This document defines planned Nx dependency rules for the components under [apps](../apps/README.md), [libs](../libs/README.md), [workers](../workers/README.md), and [infrastructure](../infrastructure/README.md). Nx currently registers the dashboard, API Gateway, and nine shared libraries. The other applications and workers remain documentation placeholders. See [ARCHITECTURE.md](../ARCHITECTURE.md) for runtime responsibilities and authorization.
+This document defines planned Nx dependency rules for the components under [apps](../apps/README.md), [libs](../libs/README.md), [workers](../workers/README.md), and [infrastructure](../infrastructure/README.md). Nx currently registers the dashboard, API Gateway, Workload Identity Issuer, and nine shared libraries. Other application and worker directories remain outside the Nx project graph. See [ARCHITECTURE.md](../ARCHITECTURE.md) for runtime responsibilities and authorization.
 
 ## Execution boundaries
 
 - The dashboard calls the API. The API submits assessments to the orchestrator and exposes assessment results through its public contract.
 - The three AI agents are **orchestrator**, **repository-intelligence**, and **remediation**. The orchestrator coordinates assessments, repository intelligence interprets repository evidence, and remediation produces recommendations for human review.
 - The Tool Gateway enforces OPA decisions on A2A and operation requests. It persists approved execution records and publishes references to the execution queue. The Worker Dispatcher independently validates them and manages deterministic Kubernetes Jobs. Finding Processing handles snapshot access and worker result submission, owns the results queue, and uses the Finding Normalizer and Risk Engine shared libraries.
-- The Workload Identity Issuer handles short-lived workload JWTs. Its delegated permissions are limited by registered policies and authoritative scan scope.
+- The Workload Identity Issuer enforces OPA credential issuance decisions. Its operation JWTs are limited to one scan, one audience and one action within authoritative scope. Runtime issuance remains disabled.
 - The memory service owns persisted assessment context. The audit service owns the append-only assessment event record. Other components access those records through service contracts.
 - Remediation is read-only and recommendation-only. It can read findings and evidence through service contracts. Its only output is advice for human review. File edits, fix execution, commits, pull requests, and changes to assessment targets are prohibited.
 
@@ -58,3 +58,5 @@ Apply the documented type and scope tags when a future application or worker is 
 [API Gateway security regression testing](api-security-testing.md) records the endpoint inventory, verification commands and OWASP API Security Top 10 2023 coverage.
 
 The [Kubernetes workload identity bootstrap](workload-identity-bootstrap.md) records the ServiceAccount inventory, TokenReview trust boundary and live Kind checks.
+
+The [issuer foundation](../apps/workload-identity-issuer/README.md) describes the operation credential, signing keys, JWKS and activation requirements.

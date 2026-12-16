@@ -70,7 +70,8 @@ flowchart LR
     Find <-->|"Incoming API decision"| OPA
     Find <-->|"Validated result references"| Results["BullMQ results queue"]
     Find -->|"Snapshots, artifacts and processed findings"| Mongo
-    Issuer["Workload Identity Issuer"] -->|"Scoped JWTs"| Callers["Authenticated workloads"]
+    Issuer["Workload Identity Issuer"] -->|"Operation-scoped JWTs"| Callers["Authenticated workloads"]
+    Issuer <-->|"Credential issuance decision"| OPA
     Callers -->|"Authorized scan-scoped API"| Memory["Memory Service"]
     Memory -->|"When vector retrieval is needed"| Qdrant["Qdrant"]
     Tool -->|"Authorization and execution events"| Audit["Audit Service"]
@@ -97,8 +98,8 @@ Checkout and repository discovery are mandatory deterministic initialization ste
 | --- | --- |
 | **API Gateway** | Validates public GitHub repository URLs, establishes authoritative scan scope, creates MongoDB scan records, owns validated scan state transitions, and serves scan history, progress, findings, and coverage. Initiates the Orchestrator using an authenticated and authorized internal API. Direct invocation of Repository Intelligence or workers is prohibited. |
 | **Tool Gateway** | Authenticates workloads, validates request schemas and arguments, verifies tool registration and target resources, and consults OPA. Forwards authorized A2A requests, persists approved execution records, and publishes their references to the BullMQ execution queue. Rejects requests when authorization cannot be established and records authorization and execution audit events. |
-| **OPA Policy Service** | Runs independently using the official OPA runtime and configuration. Evaluates deterministic policies for API, A2A, and operation decisions. The receiving service or Tool Gateway enforces the relevant decision. Tool execution, request forwarding, and launching Jobs are outside OPA's responsibilities. |
-| **Workload Identity Issuer** | Authenticates workloads and issues short-lived signed workload JWTs with a specific audience and scan-scoped delegated permissions. It derives permissions from registered policies and authoritative scan state, prevents privilege escalation, and supports signing key rotation. |
+| **OPA Policy Service** | Runs independently using the official OPA runtime and configuration. Centrally manages workload authorization policies and evaluates API, A2A, operation, and credential issuance decisions. Receiving services, the Tool Gateway, and the Workload Identity Issuer enforce their respective decisions. Tool execution, request forwarding, and launching Jobs are outside OPA's responsibilities. |
+| **Workload Identity Issuer** | Authenticates workloads and enforces OPA credential issuance decisions. It binds operation JWTs to one scan, one audience, and one action using authoritative repository and scan scope, and supports signing key rotation. |
 | **Worker Dispatcher** | Consumes approved execution references and independently verifies execution authorization. Resolves registered worker types to predefined templates, creates and monitors Jobs, handles deadlines, cancellation and cleanup, and reconciles execution state after failures or restarts. Only the Dispatcher manages scanner Jobs. It rejects arbitrary agent-supplied Pod specs, images or shell commands. Raw result parsing, normalization and risk scoring stay with Finding Processing. |
 | **Finding Processing Service** | Owns worker result collection, validation, snapshot and artifact handling, results queue production and consumption, deterministic finding processing, and persistence. Exposes authorized result status and processed findings to the Orchestrator. It has no Kubernetes workload-management permissions. |
 | **Memory Service** | Validates retrieval requests and enforces deterministic scan-scoped access to agent context. Prevents unauthorized cross-scan retrieval and treats retrieved content as untrusted. Adds Qdrant only when vector retrieval is needed. |
@@ -214,45 +215,49 @@ Track each worker's outcome separately, including success, failure, timeout, can
 
 ## Centralized authorization and workload identity
 
+OPA centrally manages workload authorization policy. Credential issuance and operation policies reuse common authorization rules and workload permission definitions. The issuer enforces the credential issuance decision without maintaining a separate workload permission definition.
+
 | Category | Route and enforcement |
 | --- | --- |
 | `api` | API Gateway → Orchestrator over a direct internal API. The receiver authenticates the workload, validates the initiation request, consults OPA, and enforces the decision. All protected services authenticate their callers and enforce incoming API authorization, including Finding Processing for job submissions, snapshot reads, and processed result access. |
 | `a2a` | Orchestrator → Tool Gateway → Repository Intelligence or Remediation. The gateway authenticates the caller, validates the structured A2A request and scan-scoped workload identity, and enforces OPA's decision before forwarding. Recipients authenticate the gateway and reject unauthorized direct access. |
 | `operation` | Orchestrator → Tool Gateway → approved execution record reference in BullMQ → Worker Dispatcher → isolated Kubernetes Job. The gateway authenticates, validates and enforces OPA's decision before persisting the approved execution record and publishing its reference. The dispatcher independently validates the execution request before launching a registered template. |
+| `credential_issuance` | The Workload Identity Issuer authenticates the requester, verifies its scan assignment and current authoritative scan scope, and enforces OPA’s credential issuance decision before signing. A credential does not replace independent authorization at the operation boundary. |
 
 Deny Orchestrator access to the Kubernetes API, direct agent publishing of execution jobs, agent calls that bypass the Tool Gateway, and agent-issued workload JWTs. Fail closed if authentication, request validation, policy decisions, or independent verification cannot establish authorization.
 
 Effective permissions are the intersection of registered workload permissions and authoritative scan-specific permissions. Decisions consider authenticated workload identity, requested action, target resource, authorized repository and commit SHA when available, lifecycle state, audience, and token validity. Verify agent-supplied claims about scope, lifecycle, and permissions against trusted sources. A compromised Orchestrator must be unable to expand permissions, switch repositories or snapshots, use unregistered tools, create arbitrary Jobs, read unrelated scan data, or invoke agents outside the authorized workflow.
 
-The dedicated issuer authenticates the requesting workload and binds delegated permissions to trusted scope and policy before signing. The issuer prevents callers from inventing identities, modifying scope, or impersonating other workloads. Agents cannot access signing keys. Workers use narrowly scoped job credentials bound to the authorized scan and job for artifact transfers. Scanner workers receive no credentials granting Kubernetes API access. Signature and key rotation, audience validation, and expiry are part of the intended trust boundary.
+The dedicated issuer authenticates the requesting workload and binds each operation JWT to one scan, one audience, and one action before signing. Repository and applicable verified snapshot targets come from authoritative scan scope. Authorization at issuance and operation execution are independent. The issuer prevents callers from inventing identities, modifying scope, or impersonating other workloads. Agents cannot access signing keys. Workers use narrowly scoped job credentials bound to the authorized scan and job for artifact transfers. Scanner workers receive no credentials granting Kubernetes API access. Signature and key rotation, audience validation, and expiry are part of the intended trust boundary.
 
 | JWT claim | Intended meaning |
 | --- | --- |
 | `sub` | Authenticated subject identity |
-| `actor` | Acting or delegated workload identity |
+| `actor` | Acting workload identity. For direct operation requests, it matches the authenticated subject. Delegation semantics remain deferred. |
 | `iss` | Trusted issuer |
-| `aud` | Intended recipient or service audience |
+| `aud` | Single intended receiver for the operation JWT |
 | `iat` | Issuance time |
 | `exp` | Expiration time |
 | `jti` | Unique token identifier |
 | `reg.runId` | Authorized scan identifier |
 | `reg.targets` | Authorized target resources |
-| `reg.actions` | Authorized actions |
+| `reg.actions` | Exactly one authorized operation |
 
-Finalize exact claim semantics and the token exchange during workload identity implementation.
+See the [issuer implementation and activation requirements](apps/workload-identity-issuer/README.md) for the operation JWT wire format and deferred token exchange and verification.
 
 ```mermaid
 flowchart TD
     Requester["Requesting workload"] -->|"Authenticate to issuer"| Issuer["Workload Identity Issuer"]
     Scope["API-owned authoritative scan state"] --> Issuer
-    Policy["Registered workload policies"] --> Issuer
     Issuer -->|"Short-lived signed JWT with audience and scoped permissions"| Caller["Authenticated caller"]
     Issuer -->|"Short-lived credential scoped to scan and job"| Worker["Authorized Job"]
     Worker -->|"Artifact or result API"| Receiver
     Caller -->|"Internal API"| Receiver["Receiving service validates request and identity"]
     Caller -->|"Agent A2A or operation"| Tool["Tool Gateway validates request and identity"]
     Scope -->|"Independently verified context"| OPA["OPA evaluates policy"]
-    Policy --> OPA
+    Policy["Common authorization rules and workload permissions"] --> OPA
+    Issuer <-->|"Credential issuance decision"| OPA
+    Issuer -->|"Deny or unverifiable"| Deny
     Receiver <-->|"API decision"| OPA
     Tool <-->|"A2A or operation decision"| OPA
     Receiver -->|"Allow"| APICall["Run authorized API handler"]

@@ -46,7 +46,7 @@ const receiverCallers = {
 
 type Receiver = keyof typeof receiverCallers;
 type ReviewToken = (token: string, audience: Receiver) => Promise<unknown>;
-type Result =
+export type BootstrapAuthenticationResult =
   | { outcome: 'authenticated'; workloadId: WorkloadIdentity }
   | { outcome: 'rejected' | 'unavailable' };
 
@@ -81,7 +81,7 @@ function uuid(value: unknown): value is string {
 export function createBootstrapAuthenticator(receiver: Receiver, review: ReviewToken) {
   const allowed = receiverCallers[receiver];
 
-  return async (token: unknown): Promise<Result> => {
+  return async (token: unknown): Promise<BootstrapAuthenticationResult> => {
     if (!isServiceAccountToken(token)) return { outcome: 'rejected' };
 
     try {

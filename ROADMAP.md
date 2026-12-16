@@ -33,7 +33,7 @@ Follow this order and use [ARCHITECTURE.md](ARCHITECTURE.md) for component requi
 | 16 | Kubernetes Security Hardening and EKS Deployment |
 | 17 | End-to-End Security Testing and Threat Model Validation |
 
-Module 4 introduces the Workload Identity Issuer, workload authentication, scoped JWT issuance and validation, OPA integration, and API, A2A, and operation authorization. Basic audit logging begins in Module 4 for workload identity and authorization events. Module 14 expands auditing and monitoring.
+Module 4 introduces the Workload Identity Issuer, workload authentication, scoped JWT issuance and validation, OPA integration, and API, A2A, operation, and credential issuance authorization. Basic audit logging begins in Module 4 for workload identity and authorization events. Module 14 expands auditing and monitoring.
 
 Module 5 establishes the two logical queue contracts and approved execution records. Module 6 adds independent execution verification, restricted Job management, deadlines, cancellation, cleanup, and reconciliation. Module 7 establishes the Finding Processing artifact endpoints, GridFS snapshot storage, and scan- and job-scoped artifact access before Modules 8 and 10 use them.
 

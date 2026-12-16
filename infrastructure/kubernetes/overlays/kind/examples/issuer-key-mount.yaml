@@ -1,0 +1,61 @@
+# Disposable mount check. This Pod is intentionally outside the Kind overlay.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: vio-issuer-key-mount-check
+  namespace: vio-platform
+spec:
+  serviceAccountName: workload-identity-issuer
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  activeDeadlineSeconds: 60
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: issuer-key-check
+      image: node:22.20.0-alpine3.21
+      imagePullPolicy: Never
+      command:
+        - node
+        - -e
+        - |
+          const { statSync, readFileSync } = require('node:fs');
+          const { createPrivateKey } = require('node:crypto');
+          const path = '/var/run/vio/signing/signing.pem';
+          const { mode, gid } = statSync(path);
+          if ((mode & 0o777) !== 0o440 || gid !== 10001 || process.getuid() !== 10001) {
+            throw new Error('Unexpected issuer key access settings');
+          }
+          try {
+            if (createPrivateKey(readFileSync(path)).asymmetricKeyType !== 'rsa') {
+              throw new Error('Unsupported key type');
+            }
+          } catch {
+            throw new Error('Issuer key unavailable');
+          }
+          console.log('Issuer key is readable by the non-root runtime with mode 0440');
+      resources:
+        requests: { cpu: 50m, memory: 32Mi }
+        limits: { cpu: 250m, memory: 96Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ['ALL']
+      volumeMounts:
+        - name: issuer-signing-key
+          mountPath: /var/run/vio/signing
+          readOnly: true
+  volumes:
+    - name: issuer-signing-key
+      secret:
+        secretName: vio-issuer-signing-key-check
+        defaultMode: 288 # 0440
+        items:
+          - key: signing.pem
+            path: signing.pem

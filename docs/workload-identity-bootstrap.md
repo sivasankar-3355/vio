@@ -1,6 +1,6 @@
 # Kubernetes workload identity bootstrap
 
-Module 4.1 uses the approved projected ServiceAccount tokens and Kubernetes TokenReview. Kubernetes authenticates the Pod's ServiceAccount and checks the requested audience. Vio maps the verified identity to a registered workload and applies a receiver-specific bootstrap allowlist. Scan assignment, operation authorization, OPA and Vio-issued JWTs belong to later work. All protected HTTP routes remain unmounted.
+Module 4.1 uses the approved projected ServiceAccount tokens and Kubernetes TokenReview. Kubernetes authenticates the Pod's ServiceAccount and checks the requested audience. Vio maps the verified identity to a registered workload and applies a receiver-specific bootstrap allowlist. Scan assignment, operation authorization, OPA and runtime Vio credential issuance belong to later work. See the [issuer foundation](../apps/workload-identity-issuer/README.md) for offline RS256 signing. All protected HTTP routes remain unmounted.
 
 ## Accounts and permissions
 
@@ -33,7 +33,7 @@ The backend verifier accepts a bounded raw bearer token from trusted receiver co
 
 Require an authenticated response for the exact requested audience, the registered Kubernetes username, ServiceAccount and namespace groups, UID and a bound Pod UID. For example, `system:serviceaccount:vio-app:orchestrator-agent` maps to `orchestrator` and is accepted only by the Issuer's current bootstrap allowlist. ServiceAccounts must match the namespace and name together. The client exposes fixed authenticated, rejected or unavailable outcomes. All failure outcomes deny access. Shared ServiceAccount names across Pods establish workload identity. Per-scan permission and integrity of any individual workload instance still require separate controls.
 
-Code lives under `apps/api/src/internal/bootstrap`. The verifier is separated from Express and the Kubernetes transport. The probe exercises the same code under both authorized reviewer identities. The future Issuer runtime still needs to compose the verifier within its own service boundary. Cross-application source imports remain prohibited. There are no HTTP authentication routes in this module.
+Module 4.2 moved the verifier and transport into `apps/workload-identity-issuer/src/bootstrap`. The Issuer foundation composes these with the issuer bootstrap audience fixed at construction. The Kind probe uses the same built verifier under both authorized reviewers. Future Gateway runtime composition must follow Nx service boundaries. HTTP bootstrap and issuance routes remain unmounted.
 
 ## Local results
 
@@ -47,7 +47,7 @@ Use the existing `kind-security-lab` context and a locally available `node:22.20
 kubectl --context kind-security-lab apply -f infrastructure/kubernetes/base/namespaces.yaml
 kubectl --context kind-security-lab apply --dry-run=server -k infrastructure/kubernetes/overlays/kind
 kubectl --context kind-security-lab apply -k infrastructure/kubernetes/overlays/kind
-NX_DAEMON=false NX_ISOLATE_PLUGINS=false npm exec nx -- build api
+NX_DAEMON=false NX_ISOLATE_PLUGINS=false npm exec nx -- build workload-identity-issuer
 kind load docker-image node:22.20.0-alpine3.21 --name security-lab
 node infrastructure/kubernetes/overlays/kind/verify-bootstrap.mjs
 ```

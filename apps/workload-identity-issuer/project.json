@@ -1,0 +1,45 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "workload-identity-issuer",
+  "projectType": "application",
+  "sourceRoot": "apps/workload-identity-issuer/src",
+  "tags": ["type:service", "scope:workload-identity-issuer"],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "cache": true,
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "main": "apps/workload-identity-issuer/src/main.ts",
+        "rootDir": "apps/workload-identity-issuer/src",
+        "tsConfig": "apps/workload-identity-issuer/tsconfig.app.json",
+        "outputPath": "dist/apps/workload-identity-issuer",
+        "generatePackageJson": false
+      }
+    },
+    "serve": {
+      "executor": "@nx/js:node",
+      "continuous": true,
+      "options": {
+        "buildTarget": "workload-identity-issuer:build",
+        "inspect": false
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["typecheck"],
+      "options": {
+        "command": "vitest run --config apps/workload-identity-issuer/vitest.config.mts"
+      },
+      "configurations": {
+        "coverage": {
+          "command": "vitest run --config apps/workload-identity-issuer/vitest.config.mts --coverage"
+        }
+      }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit -p apps/workload-identity-issuer/tsconfig.spec.json"
+    }
+  }
+}
