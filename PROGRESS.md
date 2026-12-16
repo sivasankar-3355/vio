@@ -21,9 +21,17 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 3.1 | Complete | Local scan creation endpoint and authoritative scope persistence |
 | 3.2 | Complete | Local scan history and details endpoints |
 | 3.3 | Complete | Authoritative lifecycle and pending scan cancellation |
-| 3.4–17 | Pending | Remaining scan lifecycle work through end-to-end security testing and threat model validation |
+| 3.4 | Complete | Scan-specific and global findings with bounded remediation retrieval |
+| 3.5–17 | Pending | Remaining scan lifecycle work through end-to-end security testing and threat model validation |
 
-Modules 1 and 2 and Modules 3.1–3.3 are complete. Module 3.4 has not started.
+Modules 1 and 2 and Modules 3.1–3.4 are complete. Module 3.5 has not started.
+
+## Findings and remediation retrieval
+
+- Added `GET /api/v1/scans/:scanId/findings` and `GET /api/v1/findings` in the existing Gateway. Both use strict raw-query validation, exact severity and category filters, bounded offset pagination, and newest-first ordering with a UUID tie-breaker. Scan-specific reads verify the scan exists. Response allowlists preserve public provenance and bounded sanitized evidence, and exclude internal IDs and artifacts.
+- One bounded MongoDB join matches scan and finding IDs and provides at most one persisted recommendation per returned non-secret finding. Secret findings return a fixed marker and structured location and rule metadata. Stored secret-finding free text and recommendations are withheld until an approved redaction-safe representation exists. Scanner content and recommendations remain untrusted text. The endpoints remain trusted-local. Ingestion redaction, authenticated access and dashboard integration are deferred.
+- Repeatable provisioning added `find` only on the two processed result collections to the existing API role. The local migration ran twice successfully and added the global and scan-specific finding history indexes. Finding Processing keeps write ownership. The API has no artifact or GridFS access.
+- All 255 offline API tests passed, including 31 added boundary and DTO tests. All 22 consolidated database integration tests passed, covering live HTTP reads, cross-scan association, query plans and actual MongoDB code 13 denials. Nine scan, nine finding/artifact, four execution and six audit/memory live regressions passed. Uncached workspace verification passed formatting, lint, type checks, tests and all 11 builds. The audit gate passed with eight low and five moderate advisories and no high or critical findings. Architecture v1.0 is unchanged.
 
 ## Scan lifecycle and cancellation
 

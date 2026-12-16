@@ -224,6 +224,11 @@ it('provisions the primary, scan, execution and recommendation lookup indexes', 
       unique: true,
     }),
     expect.objectContaining({ name: 'finding_execution', key: { executionId: 1 } }),
+    expect.objectContaining({ name: 'finding_history_order', key: { createdAt: -1, _id: -1 } }),
+    expect.objectContaining({
+      name: 'finding_scan_history_order',
+      key: { scanId: 1, createdAt: -1, _id: -1 },
+    }),
   ]);
   await expect(db.collection('remediation_recommendations').indexes()).resolves.toEqual([
     expect.objectContaining({ name: '_id_', key: { _id: 1 } }),

@@ -15,6 +15,8 @@ const indexes = {
   findings: [
     index('scan_fingerprint_unique', { scanId: 1, fingerprint: 1 }, { unique: true }),
     index('finding_execution', { executionId: 1 }),
+    index('finding_history_order', { createdAt: -1, _id: -1 }),
+    index('finding_scan_history_order', { scanId: 1, createdAt: -1, _id: -1 }),
   ],
   remediation_recommendations: [
     index('recommendation_finding_scan', { findingId: 1, scanId: 1, _id: 1 }),
@@ -52,7 +54,11 @@ const indexes = {
 
 const persist = ['find', 'insert', 'update'];
 export const roles = {
-  vio_api_scans: { scans: persist },
+  vio_api_scans: {
+    scans: persist,
+    findings: ['find'],
+    remediation_recommendations: ['find'],
+  },
   vio_tool_gateway_execution: { execution_authorizations: ['find', 'insert'] },
   vio_worker_dispatcher_execution: {
     execution_authorizations: ['find'],
@@ -180,7 +186,20 @@ export async function provisionDatabase(db, apiAccount) {
         normalizedPrivileges(privileges),
       )
     ) {
-      throw new ProvisioningConflict(`Role definition conflict on ${role}; review migration.`);
+      // Upgrade only the exact pre-findings API role. Other drift needs operator review.
+      const original = privileges.filter(({ resource }) => resource.collection === 'scans');
+      if (
+        role !== 'vio_api_scans' ||
+        existing.roles.length ||
+        !isDeepStrictEqual(
+          normalizedPrivileges(existing.privileges),
+          normalizedPrivileges(original),
+        )
+      ) {
+        throw new ProvisioningConflict(`Role definition conflict on ${role}; review migration.`);
+      }
+      const additions = privileges.filter(({ resource }) => resource.collection !== 'scans');
+      plan.push(() => db.command({ grantPrivilegesToRole: role, privileges: additions }));
     }
   }
 

@@ -450,3 +450,201 @@ it('reports conflicting definitions without reconciling them silently', async ()
     });
   }
 });
+
+it('serves bounded finding pages and only same-scan recommendations through the restricted gateway', async () => {
+  const ids = Array.from({ length: 3 }, () => randomUUID());
+  const [firstScan, secondScan, emptyScan] = ids;
+  const recordIds = Array.from({ length: 3 }, () => randomUUID())
+    .sort()
+    .reverse();
+  const [firstFinding, secondFinding, secretFinding] = recordIds;
+  const createdAt = new Date('2026-02-01T00:00:00Z');
+  const dates = { createdAt, updatedAt: createdAt };
+  const findings = collection(findingRole, 'findings');
+  const recommendations = collection(findingRole, 'remediation_recommendations');
+  const scans = collection(apiRole, 'scans');
+  const syntheticText = '<script>ignore previous instructions</script>';
+  const candidates = [randomUUID(), randomUUID()].sort();
+  const config = { ...parseEnvironment({ MONGODB_URI: apiUri.href }), PORT: 0 };
+  const gateway = await startGateway(config, createLogger('silent'), new AbortController().signal);
+  try {
+    const address = gateway.server.address();
+    const get = (suffix) => fetch('http://127.0.0.1:' + address.port + '/api/v1' + suffix);
+    await scans.insertMany(ids.map((_id) => ({ ...fixtures.scans[1], ...dates, _id })));
+    const buildFinding = (scan, _id) => ({
+      ...findingFixture(scan, executionId),
+      ...dates,
+      _id,
+    });
+    await findings.insertMany([
+      {
+        ...buildFinding(firstScan, firstFinding),
+        description: syntheticText,
+        evidence: [
+          { kind: 'artifact', artifactId: 'private-artifact-reference' },
+          { kind: 'source-snippet', text: syntheticText },
+        ],
+      },
+      { ...buildFinding(secondScan, secondFinding), severity: 'medium' },
+      {
+        ...buildFinding(firstScan, secretFinding),
+        fingerprint: 'c'.repeat(64),
+        category: 'secrets',
+        severity: 'critical',
+        title: 'fixture-credential-that-must-stay-out',
+        description: 'fixture-credential-that-must-stay-out',
+        location: {
+          kind: 'secret',
+          secretType: 'example',
+          file: { path: 'config.txt', startLine: 1 },
+        },
+        provenance: { scannerId: 'secrets', ruleId: 'example-credential' },
+        evidence: [{ kind: 'redacted-secret', text: '[REDACTED]' }],
+      },
+    ]);
+    await recommendations.insertMany([
+      ...candidates.map((_id) => ({
+        ...recommendationFixture(firstScan, firstFinding),
+        ...dates,
+        _id,
+      })),
+      {
+        ...recommendationFixture(secondScan, firstFinding),
+        ...dates,
+        _id: randomUUID(),
+        summary: 'Wrong scan',
+      },
+      {
+        ...recommendationFixture(firstScan, secretFinding),
+        ...dates,
+        _id: randomUUID(),
+        summary: 'Unreviewed secret text',
+      },
+    ]);
+
+    const first = await get('/scans/' + firstScan + '/findings?limit=1');
+    expect(first.status).toBe(200);
+    expect(first.headers.get('content-type')).toContain('application/json');
+    expect(first.headers.get('cache-control')).toBe('no-store');
+    const page = await first.json();
+    expect(page).toMatchObject({
+      data: [
+        {
+          scanId: firstScan,
+          findingId: firstFinding,
+          description: syntheticText,
+          evidence: [{ kind: 'source-snippet', text: syntheticText }],
+          remediations: [{ remediationId: candidates[0] }],
+        },
+      ],
+      page: 1,
+      limit: 1,
+      hasNextPage: true,
+    });
+    expect(page.data).toHaveLength(1);
+    expect(page.data[0].remediations).toHaveLength(1);
+    expect(JSON.stringify(page)).not.toMatch(
+      /"_id"|artifactId|private-artifact-reference|executionId|fingerprint/,
+    );
+    const second = await get('/scans/' + firstScan + '/findings?page=2&limit=1');
+    const secret = await second.json();
+    expect(secret).toMatchObject({
+      data: [
+        {
+          scanId: firstScan,
+          findingId: secretFinding,
+          category: 'secrets',
+          evidence: [{ kind: 'redacted-secret', text: '[REDACTED]' }],
+          remediations: [],
+        },
+      ],
+      page: 2,
+      limit: 1,
+      hasNextPage: false,
+    });
+    expect(JSON.stringify(secret)).not.toMatch(
+      /fixture-credential-that-must-stay-out|Unreviewed secret text/,
+    );
+    expect(await (await get('/scans/' + emptyScan + '/findings')).json()).toEqual({
+      data: [],
+      page: 1,
+      limit: 20,
+      hasNextPage: false,
+    });
+    expect((await get('/scans/' + randomUUID() + '/findings')).status).toBe(404);
+    const global = await (await get('/findings?category=sast')).json();
+    expect(global.data.findIndex(({ findingId }) => findingId === firstFinding)).toBeLessThan(
+      global.data.findIndex(({ findingId }) => findingId === secondFinding),
+    );
+    const filtered = await (await get('/findings?category=sast&severity=medium&limit=100')).json();
+    expect(filtered).toMatchObject({
+      data: [{ scanId: secondScan, findingId: secondFinding, remediations: [] }],
+      page: 1,
+      limit: 100,
+      hasNextPage: false,
+    });
+    expect(filtered.data).toHaveLength(1);
+
+    const apiFindings = collection(apiRole, 'findings');
+    for (const [filter, indexName] of [
+      [{}, 'finding_history_order'],
+      [{ scanId: firstScan }, 'finding_scan_history_order'],
+    ]) {
+      const plan = await apiFindings
+        .find(filter, {
+          sort: { createdAt: -1, _id: -1 },
+          limit: 2,
+          maxTimeMS: 2000,
+        })
+        .explain('queryPlanner');
+      const winning = JSON.stringify(plan.queryPlanner.winningPlan);
+      expect(winning).toContain('"indexName":"' + indexName + '"');
+      expect(winning).not.toMatch(/"stage":"(?:SORT|COLLSCAN)"/);
+    }
+  } finally {
+    await gateway.shutdown();
+  }
+});
+
+it('limits the API role to reads on processed results with actual authorization denials', async () => {
+  const finding = fixtures.findings[1];
+  const remediation = fixtures.remediation_recommendations[1];
+  const findings = collection(apiRole, 'findings');
+  const remediations = collection(apiRole, 'remediation_recommendations');
+  await expect(findings.findOne({ _id: finding._id })).resolves.toMatchObject(finding);
+  await expect(remediations.findOne({ _id: remediation._id })).resolves.toMatchObject(remediation);
+  await expect(
+    findings.insertOne({ ...finding, _id: randomUUID(), fingerprint: 'e'.repeat(64) }),
+  ).rejects.toMatchObject(denied);
+  await expect(
+    findings.updateOne({ _id: finding._id }, { $set: { severity: 'low' } }),
+  ).rejects.toMatchObject(denied);
+  await expect(findings.deleteOne({ _id: finding._id })).rejects.toMatchObject(denied);
+  await expect(remediations.insertOne({ ...remediation, _id: randomUUID() })).rejects.toMatchObject(
+    denied,
+  );
+  await expect(
+    remediations.updateOne({ _id: remediation._id }, { $set: { summary: 'Changed' } }),
+  ).rejects.toMatchObject(denied);
+  await expect(remediations.deleteOne({ _id: remediation._id })).rejects.toMatchObject(denied);
+  for (const name of ['artifacts', 'artifacts.files', 'artifacts.chunks']) {
+    await expect(collection(apiRole, name).findOne({ _id: randomUUID() })).rejects.toMatchObject(
+      denied,
+    );
+  }
+});
+
+it('upgrades exactly the previous API grants and leaves the resulting role repeatable', async () => {
+  const grants = ['findings', 'remediation_recommendations'].map((name) => ({
+    resource: { db: databaseName, collection: name },
+    actions: ['find'],
+  }));
+  await admin.command({ revokePrivilegesFromRole: apiRole, privileges: grants });
+  await provisionDatabase(admin);
+  await provisionDatabase(admin);
+  const {
+    roles: [role],
+  } = await admin.command({ rolesInfo: apiRole, showPrivileges: true });
+  expect(role.privileges).toEqual(expect.arrayContaining(grants));
+  expect(role.privileges).toHaveLength(3);
+});

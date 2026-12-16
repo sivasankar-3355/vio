@@ -8,6 +8,12 @@ import { z } from 'zod';
 import { createApp } from '../src/app';
 import { parseEnvironment } from '../src/config/env';
 import { createLogger } from '../src/config/logger';
+import { AppError } from '../src/errors/app-error';
+import {
+  createFindingRepository,
+  type FindingRepository,
+} from '../src/findings/finding-repository';
+import { createFindingRouter } from '../src/routes/findings';
 import { validateRequest } from '../src/middleware/validate-request';
 import { createScanRouter } from '../src/routes/scans';
 import { buildScanScope } from '../src/scans/scan-policy';
@@ -769,5 +775,118 @@ describe('HTTP foundation', () => {
         }),
       ]),
     );
+  });
+});
+
+describe('findings routes', () => {
+  const scanId = '79db5800-f0e2-4e01-aed6-01e6b1ca1434';
+  const scoped = '/api/v1/scans/' + scanId + '/findings';
+  const global = '/api/v1/findings';
+
+  async function setup(environment: NodeJS.ProcessEnv = {}) {
+    const details = vi.fn<ReturnType<typeof createScanService>['details']>().mockResolvedValue({
+      scanId,
+      status: 'COMPLETED',
+      repositoryUrl: 'https://github.com/vio-test/repo',
+      createdAt: new Date(),
+    });
+    const list = vi.fn<FindingRepository['list']>().mockResolvedValue({
+      data: [],
+      page: 1,
+      limit: 20,
+      hasNextPage: false,
+    });
+    const app = await startTestApp(environment, createFindingRouter({ details }, { list }));
+    return { ...app, details, list };
+  }
+
+  it('returns an empty global page with default pagination and no-store', async () => {
+    const app = await setup();
+    const response = await app.fetch(global);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await response.json()).toEqual({ data: [], page: 1, limit: 20, hasNextPage: false });
+    expect(app.details).not.toHaveBeenCalled();
+    expect(app.list).toHaveBeenCalledExactlyOnceWith({ page: 1, limit: 20 }, undefined);
+  });
+
+  it('verifies the scan and forwards only approved filters at the pagination boundary', async () => {
+    const app = await setup();
+    const response = await app.fetch(scoped + '?page=101&limit=100&severity=high&category=sast');
+    expect(response.status).toBe(200);
+    expect(app.details).toHaveBeenCalledExactlyOnceWith(scanId);
+    expect(app.list).toHaveBeenCalledExactlyOnceWith(
+      { page: 101, limit: 100, severity: 'high', category: 'sast' },
+      scanId,
+    );
+    expect(app.details.mock.invocationCallOrder[0]).toBeLessThan(
+      app.list.mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each([
+    'severity=unknown',
+    'severity=HIGH',
+    'category=repository-checkout',
+    'category=dast',
+    'severity=low&severity=low',
+    'category=sast&category=sca',
+    'limit=20&limit=20',
+    'category[$ne]=sast',
+    'severity%5B%24gt%5D=low',
+    'page[]=1',
+    '%24where=value',
+    'sort=title',
+    'projection=evidence',
+    'scanId=other',
+    'constructor=1',
+    'page=0',
+    'page=1.1',
+    'page=-1',
+    'page=1001',
+    'page=102&limit=100',
+    'limit=101',
+    'limit=%31',
+  ])('rejects %s without calling either repository', async (query) => {
+    const app = await setup();
+    for (const path of [global, scoped]) {
+      expect((await app.fetch(path + '?' + query)).status).toBe(400);
+    }
+    expect(app.details).not.toHaveBeenCalled();
+    expect(app.list).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed scan IDs before reading stored data', async () => {
+    const app = await setup();
+    const response = await app.fetch('/api/v1/scans/%7B%22%24ne%22%3Anull%7D/findings');
+    expect(response.status).toBe(400);
+    expect(app.details).not.toHaveBeenCalled();
+    expect(app.list).not.toHaveBeenCalled();
+  });
+
+  it('returns the existing scan not found response without listing findings', async () => {
+    const app = await setup();
+    app.details.mockRejectedValueOnce(new AppError(404, 'SCAN_NOT_FOUND', 'Scan not found'));
+    await expectError(await app.fetch(scoped), 404, 'SCAN_NOT_FOUND', 'Scan not found');
+    expect(app.list).not.toHaveBeenCalled();
+  });
+
+  it('sanitizes storage errors and keeps the existing request limiter', async () => {
+    const app = await setup({ RATE_LIMIT_MAX_REQUESTS: '1' });
+    const unavailable = mongoose.createConnection();
+    try {
+      app.list.mockImplementationOnce(createFindingRepository(unavailable).list);
+      await expectError(
+        await app.fetch(global),
+        503,
+        'FINDING_STORAGE_ERROR',
+        'Findings are temporarily unavailable',
+      );
+      expect((await app.fetch(global)).status).toBe(429);
+      expect(app.list).toHaveBeenCalledOnce();
+    } finally {
+      await unavailable.destroy();
+    }
   });
 });

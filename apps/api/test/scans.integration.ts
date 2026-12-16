@@ -332,6 +332,11 @@ describe('authoritative scans in local MongoDB', () => {
           roles: [],
           privileges: [
             { resource: { db: 'vio', collection: 'scans' }, actions: ['find', 'insert', 'update'] },
+            { resource: { db: 'vio', collection: 'findings' }, actions: ['find'] },
+            {
+              resource: { db: 'vio', collection: 'remediation_recommendations' },
+              actions: ['find'],
+            },
           ],
         },
       ],

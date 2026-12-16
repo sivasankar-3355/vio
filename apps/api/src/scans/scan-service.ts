@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { ScanId } from '@vio/shared-types';
 import { AppError } from '../errors/app-error';
-import { exceedsHistoryWindow, type ScanHistoryQuery } from './scan-history';
+import { exceedsHistoryWindow } from '../validators/pagination';
+import type { ScanHistoryQuery } from './scan-history';
 import { buildScanScope } from './scan-policy';
 import type { ScanRecord, ScanRepository } from './scan-repository';
 

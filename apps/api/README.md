@@ -214,8 +214,40 @@ Errors use the existing sanitized application contract. Invalid input has separa
 
 Run `npx nx test api` for offline tests. The [MongoDB guide](../../infrastructure/docker/mongodb/README.md#scan-collection-provisioning) covers the administrative setup and live persistence, index, concurrency, and permission tests.
 
+## Findings and remediation retrieval
+
+`GET /api/v1/scans/:scanId/findings` checks the lowercase UUID v4 and verifies that the scan exists. Its findings query is restricted to that scan. `GET /api/v1/findings` reads across scan history and includes `scanId` on every finding. Both return `{ data, page, limit, hasNextPage }` and use `Cache-Control: no-store`.
+
+| Query | Accepted values |
+| --- | --- |
+| `page` | Positive decimal integer, default 1, maximum 1,000 |
+| `limit` | Positive decimal integer, default 20, maximum 100 |
+| `severity` | Optional. `critical`, `high`, `medium`, `low`, `informational`. Omit the filter to include unknown (`null`) severity. |
+| `category` | Optional. `sast`, `sca`, `secrets`, `api-security`, `container`, `iac`, `ai-security`. |
+
+Filters use exact matches and combine with AND. The maximum offset is 10,000, calculated as `(page - 1) * limit`. Validation uses the raw query and rejects duplicate, encoded, nested and unsupported keys or values, leading zeroes, and caller-selected sorting or projections. The API constructs MongoDB predicates from the validated scalars.
+
+Findings sort by descending creation time and descending UUID for ties. The repository reads at most `limit + 1` findings to determine whether a subsequent page exists within the allowed window. It makes no total-count query. MongoDB queries have two-second server time limits and do not spill to disk. Concurrent inserts can move results between offset pages. The global and scan-specific history indexes support their respective sort order. Optional filters apply within that order.
+
+The response identifies each finding by `findingId`, `scanId` and category. It includes normalized severity, optional confidence, and the scanned commit SHA. Non-secret findings include bounded title, description, original scanner severity when available, scanner provenance, classification, category-specific location and up to two approved evidence entries. Evidence may be sanitized source or configuration text or structured vulnerability metadata. The DTO excludes artifact references, MongoDB field names, execution IDs, fingerprints, raw scanner output and operational metadata. Missing severity and optional metadata remain unknown.
+
+One bounded MongoDB join retrieves recommendations only for non-secret findings on the returned page. The join matches both finding and scan IDs and selects at most one recommendation per finding, using the lowest recommendation UUID for stable ordering. Each recommendation includes its public identifier, summary, recommendation text, source and optional location and code example. Text remains bounded by the persistence limits. An empty recommendation list is valid. No agent is invoked.
+
+Secret findings use a fixed title and `[REDACTED]` evidence. They show the scanner rule when present, repository-relative file and starting line, and common finding metadata. The API withholds stored secret-finding free text, fingerprints and recommendation text or code because the current model has no separate redaction-safe representation for that content. Primary redaction remains required before persistence. Field allowlisting cannot detect secrets embedded in every approved text field.
+
+Successful reads return `200`, including an empty page for an existing scan with no matching findings. Invalid IDs and queries return `400 VALIDATION_ERROR`, missing scans return `404 SCAN_NOT_FOUND`, and request limiting returns `429 RATE_LIMIT_EXCEEDED`. Temporary read failures return a sanitized `503` with `SCAN_STORAGE_ERROR` or `FINDING_STORAGE_ERROR`.
+
+Anyone who can reach the trusted-local API can retrieve these results, including global history. Keep the API off public networks. Finding Processing still owns findings and remediation writes. The Gateway uses collection-specific `find` grants for those collections. Use the [database provisioning procedure](../../docs/database-security.md#provisioning-and-maintenance) before starting the Gateway against an existing volume.
+
+Scanner evidence and recommendations are untrusted JSON text. Future Angular integration must use safe text interpolation and code rendering, avoid sanitizer bypass, validate links, constrain any Markdown renderer, and keep snippets inert. Future agents must preserve provenance, treat the content as data and use deterministic tool authorization independently of those findings.
+
+```sh
+curl -sS 'http://127.0.0.1:3000/api/v1/findings?category=sast&severity=high&limit=20'
+curl -sS 'http://127.0.0.1:3000/api/v1/scans/79db5800-f0e2-4e01-aed6-01e6b1ca1434/findings?page=1'
+```
+
 ### Versioned API conventions
 
-`/api/v1` serves scan creation, history, details, and pending cancellation. Per-scan findings retrieval is planned separately.
+`/api/v1` serves scan creation, history, details, pending cancellation, and findings with associated remediation recommendations.
 
 The gateway is for trusted local access in this module. Workload identity, OPA enforcement, authorized Orchestrator calls, other application schemas, and scan execution are deferred to their assigned modules.

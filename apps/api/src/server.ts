@@ -1,9 +1,12 @@
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import { connectDatabase, type DatabaseConnection } from '@vio/database';
+import { Router } from 'express';
 import type { Logger } from 'pino';
 import { createApp } from './app';
 import type { ApiConfig } from './config/env';
+import { createFindingRepository } from './findings/finding-repository';
+import { createFindingRouter } from './routes/findings';
 import { createScanRouter } from './routes/scans';
 import { createScanRepository } from './scans/scan-repository';
 import { createScanService } from './scans/scan-service';
@@ -27,12 +30,16 @@ export async function startGateway(
   try {
     signal.throwIfAborted();
     const scans = createScanService(createScanRepository(database.connection));
+    const apiRouter = Router().use(
+      createScanRouter(scans),
+      createFindingRouter(scans, createFindingRepository(database.connection)),
+    );
     server = createServer(
       createApp({
         config,
         logger,
         isReady: async () => !draining && (await database.isReady()) && !draining,
-        apiRouter: createScanRouter(scans),
+        apiRouter,
       }),
     );
     const listening = once(server, 'listening');
