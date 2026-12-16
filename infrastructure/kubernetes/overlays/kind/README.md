@@ -1,3 +1,3 @@
-# kind Overlay
+# Kind Overlay
 
-Holds future Kubernetes customizations for local kind clusters.
+Renders the Vio identity base. Use the [bootstrap guide](../../../../docs/workload-identity-bootstrap.md) to apply and verify it on the existing local Kind cluster. The verification Pods are created and removed by the explicit probe command.

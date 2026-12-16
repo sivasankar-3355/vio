@@ -49,12 +49,7 @@ Recheck current lifecycle, applicable assignment, and execution or artifact refe
 
 ## Bootstrap and assignment
 
-The Workload Identity Issuer needs a bootstrap identity the Gateway can verify before issuing scan-scoped JWTs. A JWT from the issuer cannot be the prerequisite for obtaining the authority to issue that same JWT. Module 4 will choose and review a bootstrap trust root and the narrowly permitted issuer-to-Gateway operation.
-
-- **Audience-bound Kubernetes ServiceAccount token.** Consider a short-lived projected token for the Gateway audience. An authorized verifier would use TokenReview and check the returned identity and audience. Review validation availability, lifecycle, RBAC and local deployment constraints. [Kubernetes ServiceAccounts](https://kubernetes.io/docs/concepts/security/service-accounts/), [TokenReview API](https://kubernetes.io/docs/reference/kubernetes-api/definitions/token-review-v1-authentication/)
-- **Certificate-based authentication.** Consider an independently trusted workload certificate. A verifier would establish the chain and authenticated workload identity, with explicit certificate issuance, rotation, revocation and receiver identity rules. Review trust distribution and operational cost. [SPIFFE X.509 workload identity concepts](https://spiffe.io/docs/latest/spiffe-about/spiffe-concepts/)
-
-These alternatives do not introduce infrastructure or choose a bootstrap provider. Shared static API keys, unsigned JWT claims, and development authentication bypasses are excluded.
+The Workload Identity Issuer uses developer-approved Kubernetes projected ServiceAccount credentials and Kubernetes TokenReview for bootstrap. The API Gateway can verify the Issuer before the Issuer issues scan-scoped JWTs. Module 4.1 prepares the reviewer permissions and validates the trust mechanism. Protected operations still need workload authorization and trusted scan assignment. See [Kubernetes workload identity bootstrap](workload-identity-bootstrap.md).
 
 Before issuing a token, independently verify the authenticated requester and any delegated actor, trusted assignment for the scan, current lifecycle, permitted workload operations, requested audience, and API-owned canonical repository scope and any required snapshot. The effective grant is the intersection of the workload's registered permissions and verified scan permissions. Deterministic code derives the grant. A shared workload identity alone cannot isolate active scans from compromise of that workload process. Module 4 will define assignment proofs, creation and revocation, delegation, and what containment the chosen workload isolation can provide.
 

@@ -24,9 +24,18 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 3.4 | Complete | Scan-specific and global findings with bounded remediation retrieval |
 | 3.5 | Complete | Internal scan API DTOs, runtime validation and disabled transport boundaries |
 | 3.6 | Complete | API security regression suite, strict scan creation query validation and OWASP coverage inventory |
-| 4–17 | Pending | Workload authorization through end-to-end security testing and threat model validation |
+| 4.1 | Complete | Kubernetes ServiceAccount bootstrap, TokenReview client and verified local RBAC |
+| Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1–3 are complete. Module 4 has not started.
+Modules 1–3 and Module 4.1 are complete. The remaining workload identity and authorization work in Module 4 is pending.
+
+## Kubernetes workload identity bootstrap
+
+- Added 20 dedicated ServiceAccounts with automount disabled across `vio-app`, `vio-platform` and `vio-workers`. Applied the Vio-only Kustomize overlay to the existing `kind-security-lab` Kubernetes v1.37.0 cluster. Only the API Gateway and Workload Identity Issuer receive TokenReview creation permissions. Existing lab namespaces and policies were left in place.
+- Prepared a fail-closed TokenReview client and workload verifier. The client uses verified TLS with the cluster CA, rereads its own projected API credential per review, and checks exact audience and authenticated Pod-bound ServiceAccount metadata before applying the receiver allowlist. Protected HTTP routes remain unmounted. See the [bootstrap guide](docs/workload-identity-bootstrap.md).
+- Live verification checked RBAC for all 20 accounts, successful reviews under both authorized reviewer accounts, 600-second issued lifetimes for the three application audiences and the sampled Kubernetes API audience, and disabled implicit token mounts. Wrong audiences, invalid signatures and unapproved workloads were rejected. Kubernetes returned 401 for a misplaced application credential and 403 for a worker attempting TokenReview. Deleting a probe Pod invalidated its still-unexpired token. All probe Pods were removed.
+- Uncached workspace verification passed formatting, 11 lint and type-check targets, five Nx test targets, 160 standalone tests and all 11 builds. The API suite passed 319 tests, including 19 bootstrap checks. The npm audit reported eight low and five moderate entries, zero high or critical. Dependencies and Architecture v1.0 are unchanged.
+- Full kubelet rotation timing, production Pod and network policy wiring, runtime Issuer composition, Vio-issued JWTs, trusted scan assignment and OPA authorization remain outside this verification.
 
 ## API security regression testing
 
