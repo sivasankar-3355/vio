@@ -28,6 +28,10 @@ Module 2.2 exports `ScanId`, `RepositoryIdentity`, `ScanScope`, `ScanStatus`, an
 
 Finding Processing owns runtime validation and persistence. See its [persistence documentation](../../apps/finding-processing/README.md#module-24-persistence) for field limits, fingerprint constraints and deferred authorization.
 
+## Module 3.5 internal scan DTOs
+
+The library exports browser-compatible scope, transition, snapshot binding, initiation and safe internal error contracts. They reuse the established scan, execution and snapshot identifiers. The API Gateway owns runtime Zod validation. The shared types confer no authorization and carry no transport or persistence dependencies. See the [internal API contracts](../../docs/internal-api-contracts.md).
+
 ## Module 2.5 snapshot and artifact contracts
 
 `ArtifactId` is an opaque string to snapshot and finding consumers. The metadata repository generates lowercase UUID v4 IDs. The existing `SnapshotReference` shape is unchanged. `RepositorySnapshot` adds the scan, checkout execution, authorized repository identity, and creation timestamp to that reference. It describes an association for the API Gateway to verify and bind in Module 7.

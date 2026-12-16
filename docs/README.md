@@ -52,3 +52,5 @@ The root ESLint configuration uses `@nx/enforce-module-boundaries` and the scope
 For example, `dashboard → @vio/shared-types` and `api → @vio/database` are allowed. Lint rejects `dashboard → @vio/database`, `api → @vio/risk-engine`, `dashboard → apps/api/src/app`, and a relative import from an app into a library's source. Finding Processing may import `@vio/finding-normalizer` and `@vio/risk-engine`. Workers may import `@vio/scanner-sdk` where listed above, with database and queue imports prohibited.
 
 Apply the documented type and scope tags when a future application or worker is registered. Its corresponding rules are already in the root configuration. Nx and ESLint enforce development-time import boundaries. Runtime authorization, credentials, and network controls are enforced separately by the deployed platform.
+
+[Internal scan API contracts](internal-api-contracts.md) documents proposed workload interfaces and their prerequisites under Architecture v1.0.

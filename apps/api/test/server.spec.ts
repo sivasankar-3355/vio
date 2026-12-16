@@ -68,3 +68,78 @@ describe('API Gateway database lifecycle', () => {
     }
   });
 });
+
+it('keeps protected scan routes unmounted in the production Gateway composition', async () => {
+  const scanId = '79db5800-f0e2-4e01-aed6-01e6b1ca1434';
+  const connection = mongoose.createConnection();
+  const scans = connection.collection('scans');
+  const read = vi.spyOn(scans, 'findOne');
+  const mutate = vi.spyOn(scans, 'findOneAndUpdate');
+  const insert = vi.spyOn(scans, 'insertOne');
+  const connect = vi.fn().mockResolvedValue({
+    connection,
+    isReady: () => true,
+    close: () => connection.destroy(),
+  });
+  const request = globalThis.fetch;
+  const outboundFetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('Unexpected fetch'));
+  try {
+    const gateway = await startGateway(config, logger, new AbortController().signal, connect);
+    try {
+      const address = gateway.server.address();
+      if (!address || typeof address === 'string') throw new Error('No HTTP listener');
+      const base = 'http://127.0.0.1:' + address.port;
+      const proposedRoutes = [
+        { path: '/scans/' + scanId + '/scope', method: 'GET' },
+        {
+          path: '/scans/' + scanId + '/transitions',
+          method: 'POST',
+          body: { expected: 'ACCEPTED', next: 'INITIALIZING' },
+        },
+        {
+          path: '/scans/' + scanId + '/snapshot',
+          method: 'POST',
+          body: { checkoutExecutionId: scanId, commitSha: 'a'.repeat(40), artifactId: scanId },
+        },
+        { path: '/scans/initiate', method: 'POST', body: { scanId } },
+      ];
+      const headerCases: HeadersInit[] = [
+        { 'Content-Type': 'application/json' },
+        {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer synthetic-unverified-token',
+          'X-Workload-Identity': 'orchestrator',
+        },
+      ];
+      for (const prefix of ['/internal/v1', '/api/v1']) {
+        for (const { path, method, body } of proposedRoutes) {
+          for (const headers of headerCases) {
+            const response = await request(base + prefix + path, {
+              method,
+              headers,
+              body: body === undefined ? undefined : JSON.stringify(body),
+            });
+            expect(response.status).toBe(404);
+            expect(await response.json()).toEqual({
+              error: {
+                code: 'NOT_FOUND',
+                message: 'Route not found',
+                requestId: response.headers.get('x-request-id'),
+              },
+            });
+          }
+        }
+      }
+      expect(read).not.toHaveBeenCalled();
+      expect(mutate).not.toHaveBeenCalled();
+      expect(insert).not.toHaveBeenCalled();
+      expect(outboundFetch).not.toHaveBeenCalled();
+    } finally {
+      await gateway.shutdown();
+    }
+  } finally {
+    outboundFetch.mockRestore();
+  }
+});

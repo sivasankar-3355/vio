@@ -308,3 +308,4 @@ export interface RemediationRecommendation {
 
 export * from './audit';
 export * from './memory';
+export * from './internal-scan-api';

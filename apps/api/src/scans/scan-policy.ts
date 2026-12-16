@@ -1,9 +1,44 @@
-import { SCAN_ACTION_IDS, type ScanScope, type ScanStatus } from '@vio/shared-types';
+import {
+  SCAN_ACTION_IDS,
+  SCAN_STATUSES,
+  type ScanScope,
+  type ScanStatus,
+  type ScanTransitionRequest,
+} from '@vio/shared-types';
 import { z } from 'zod';
 import { AppError } from '../errors/app-error';
 import { parseGitHubRepositoryUrl } from '../validators/repository-url';
 
 export const scanIdentifier = z.uuidv4().refine((value) => value === value.toLowerCase());
+
+export const repositoryIdentity = z
+  .strictObject({ canonicalUrl: z.string(), owner: z.string(), repository: z.string() })
+  .refine(({ canonicalUrl, owner, repository }) => {
+    const parsed = parseGitHubRepositoryUrl(canonicalUrl);
+    return (
+      parsed?.canonicalUrl === canonicalUrl &&
+      parsed.owner === owner &&
+      parsed.repository === repository
+    );
+  });
+export const approvedActions = z
+  .array(z.enum(SCAN_ACTION_IDS))
+  .length(SCAN_ACTION_IDS.length)
+  .refine((actions) => actions.every((action, i) => action === SCAN_ACTION_IDS[i]));
+export const scanScopeSchema = z.strictObject({
+  repository: repositoryIdentity,
+  allowedActions: approvedActions,
+});
+export const scanStatus = z.enum(SCAN_STATUSES);
+export const scanTransitionRequest = z.strictObject({
+  expected: scanStatus,
+  next: scanStatus,
+}) satisfies z.ZodType<ScanTransitionRequest>;
+
+export const gitCommitSha = z
+  .string()
+  .length(40)
+  .regex(/^[0-9a-f]{40}$/);
 
 export const scanCreationInput = z.strictObject({ repositoryUrl: z.string() });
 

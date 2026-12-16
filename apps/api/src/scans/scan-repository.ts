@@ -1,18 +1,24 @@
 import {
-  SCAN_ACTION_IDS,
   SCAN_STATUSES,
   type ScanActionId,
   type ScanId,
   type ScanScope,
   type ScanStatus,
+  type ScanTransitionRequest,
   type SnapshotReference,
 } from '@vio/shared-types';
 import { Schema, mongo, type Connection } from 'mongoose';
-import { z } from 'zod';
 import { AppError } from '../errors/app-error';
-import { parseGitHubRepositoryUrl } from '../validators/repository-url';
 import { scanHistoryQuery, type ScanHistoryQuery } from './scan-history';
-import { canTransition, isTerminal, scanIdentifier } from './scan-policy';
+import {
+  approvedActions,
+  canTransition,
+  isTerminal,
+  repositoryIdentity,
+  scanIdentifier,
+  scanScopeSchema,
+  scanTransitionRequest,
+} from './scan-policy';
 
 interface ScanDocument extends ScanScope {
   _id: ScanId;
@@ -65,37 +71,9 @@ export interface ScanRepository {
   findById(scanId: ScanId): Promise<ScanRecord>;
   findSummaryById(scanId: ScanId): Promise<ScanSummary>;
   listSummaries(query: ScanHistoryQuery): Promise<ScanSummary[]>;
-  transition(
-    scanId: ScanId,
-    change: { expected: ScanStatus; next: ScanStatus },
-  ): Promise<ScanRecord>;
+  transition(scanId: ScanId, change: ScanTransitionRequest): Promise<ScanRecord>;
 }
 
-const repositoryIdentity = z
-  .strictObject({ canonicalUrl: z.string(), owner: z.string(), repository: z.string() })
-  .refine(({ canonicalUrl, owner, repository }) => {
-    const parsed = parseGitHubRepositoryUrl(canonicalUrl);
-    return (
-      parsed?.canonicalUrl === canonicalUrl &&
-      parsed.owner === owner &&
-      parsed.repository === repository
-    );
-  });
-const approvedActions = z
-  .array(z.enum(SCAN_ACTION_IDS))
-  .refine(
-    (actions) =>
-      actions.length === SCAN_ACTION_IDS.length &&
-      actions.every((action, i) => action === SCAN_ACTION_IDS[i]),
-  );
-const initialScope = z.strictObject({
-  repository: repositoryIdentity,
-  allowedActions: approvedActions,
-});
-const statusChange = z.strictObject({
-  expected: z.enum(SCAN_STATUSES),
-  next: z.enum(SCAN_STATUSES),
-});
 const snapshotSchema = new Schema<SnapshotReference>(
   {
     commitSha: { type: String, required: true, maxlength: 40, match: /^[0-9a-f]{40}$/ },
@@ -238,7 +216,7 @@ export function createScanRepository(connection: Connection): ScanRepository {
   return {
     async insert(scanId, scope) {
       const id = checkedId(scanId);
-      const result = initialScope.safeParse(scope);
+      const result = scanScopeSchema.safeParse(scope);
       if (!result.success) throw new AppError(400, 'INVALID_SCAN_SCOPE', 'Invalid scan scope');
 
       const now = new Date();
@@ -287,7 +265,7 @@ export function createScanRepository(connection: Connection): ScanRepository {
     },
     async transition(scanId, change) {
       const id = checkedId(scanId);
-      const parsed = statusChange.safeParse(change);
+      const parsed = scanTransitionRequest.safeParse(change);
       if (!parsed.success) {
         throw new AppError(400, 'INVALID_SCAN_TRANSITION', 'Invalid scan transition input');
       }

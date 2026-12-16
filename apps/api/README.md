@@ -246,6 +246,12 @@ curl -sS 'http://127.0.0.1:3000/api/v1/findings?category=sast&severity=high&limi
 curl -sS 'http://127.0.0.1:3000/api/v1/scans/79db5800-f0e2-4e01-aed6-01e6b1ca1434/findings?page=1'
 ```
 
+## Internal API preparation
+
+The Gateway's internal scope read projects only the validated scan ID, canonical repository, maximum permitted actions, current state and optional snapshot reference from the existing repository. The read has no HTTP registration. The transition payload reuses the existing validator and lifecycle policy. Snapshot binding and Orchestrator initiation are validated contract shapes for later use.
+
+The proposed `/internal/v1` namespace is reserved for authenticated workload traffic. Its endpoints are unmounted, and public scan and findings routes keep their existing behavior. Module 4 must supply receiver authentication, audience checks, scan assignment, operation policy and fail-closed enforcement before protected routes can be mounted. Snapshot binding also requires independently verified checkout and artifact evidence in Module 7. See the [internal API contracts and authorization matrix](../../docs/internal-api-contracts.md).
+
 ### Versioned API conventions
 
 `/api/v1` serves scan creation, history, details, pending cancellation, and findings with associated remediation recommendations.

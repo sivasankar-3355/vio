@@ -1,18 +1,15 @@
 import type { ExecutionAuthorization, RepositorySnapshot } from '@vio/shared-types';
 import { z } from 'zod';
 import { parseGitHubRepositoryUrl } from '../validators/repository-url';
+import { gitCommitSha, scanIdentifier } from './scan-policy';
 
-const uuid = z.uuidv4().refine((value) => value === value.toLowerCase());
 const snapshotArtifact = z.strictObject({
-  artifactId: uuid,
-  scanId: uuid,
-  executionId: uuid,
+  artifactId: scanIdentifier,
+  scanId: scanIdentifier,
+  executionId: scanIdentifier,
   type: z.literal('repository-snapshot'),
   status: z.literal('AVAILABLE'),
-  commitSha: z
-    .string()
-    .length(40)
-    .refine((value) => !/[^0-9a-f]/.test(value)),
+  commitSha: gitCommitSha,
   createdAt: z.date(),
   expiresAt: z.date().optional(),
 });

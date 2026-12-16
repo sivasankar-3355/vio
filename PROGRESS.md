@@ -22,9 +22,16 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 3.2 | Complete | Local scan history and details endpoints |
 | 3.3 | Complete | Authoritative lifecycle and pending scan cancellation |
 | 3.4 | Complete | Scan-specific and global findings with bounded remediation retrieval |
-| 3.5–17 | Pending | Remaining scan lifecycle work through end-to-end security testing and threat model validation |
+| 3.5 | Complete | Internal scan API DTOs, runtime validation and disabled transport boundaries |
+| 3.6–17 | Pending | Remaining scan lifecycle work through end-to-end security testing and threat model validation |
 
-Modules 1 and 2 and Modules 3.1–3.4 are complete. Module 3.5 has not started.
+Modules 1 and 2 and Modules 3.1–3.5 are complete. Module 3.6 has not started.
+
+## Internal scan API contracts
+
+- Added shared DTOs and strict API Gateway validators for authoritative scope, lifecycle transitions, snapshot binding, scan initiation and safe errors. The internal scope projection reuses the existing repository and discloses only authorization context. The public HTTP surface is unchanged. Protected paths are unmounted and scan creation still performs no Orchestrator call.
+- Documented per-workload permissions, current-state checks, confused deputy prevention, trusted assignment, bootstrap alternatives, completion evidence, one-time snapshot binding and client constraints. Workload identity, OPA, assignment proofs and bootstrap selection are deferred to Module 4. Verified checkout and the snapshot binding write remain in Module 7. Architecture v1.0 is unchanged.
+- All 289 offline API tests passed, including 34 new contract and boundary tests. The production composition returned 404 for proposed protected paths with and without synthetic identity headers, with no scan reads, writes or outbound fetches. Public DTO and route regressions passed. Nine live scan tests and 22 consolidated database regressions passed. Uncached workspace verification passed formatting, lint, type checks, tests and all 11 builds. The audit gate passed with eight low and five moderate advisories and no high or critical findings.
 
 ## Findings and remediation retrieval
 
