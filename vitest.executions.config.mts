@@ -13,7 +13,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['apps/{tool-gateway,worker-dispatcher}/test/**/*.spec.ts'],
+    include: ['apps/{tool-gateway,worker-dispatcher,orchestrator}/test/**/*.spec.ts'],
     maxWorkers: 1,
   },
 });

@@ -96,7 +96,7 @@ Checkout and repository discovery are mandatory deterministic initialization ste
 
 | Component | Responsibilities |
 | --- | --- |
-| **API Gateway** | Validates public GitHub repository URLs, establishes authoritative scan scope, creates MongoDB scan records, owns validated scan state transitions, and serves scan history, progress, findings, and coverage. Initiates the Orchestrator using an authenticated and authorized internal API. Direct invocation of Repository Intelligence or workers is prohibited. |
+| **API Gateway** | Validates public GitHub repository URLs, establishes authoritative scan scope, creates MongoDB scan records, owns scan assignment creation, verification and revocation, owns validated scan state transitions, and serves scan history, progress, findings, and coverage. Initiates the Orchestrator using an authenticated and authorized internal API. Direct invocation of Repository Intelligence or workers is prohibited. |
 | **Tool Gateway** | Authenticates workloads, validates request schemas and arguments, verifies tool registration and target resources, and consults OPA. Forwards authorized A2A requests, persists approved execution records, and publishes their references to the BullMQ execution queue. Rejects requests when authorization cannot be established and records authorization and execution audit events. |
 | **OPA Policy Service** | Runs independently using the official OPA runtime and configuration. Centrally manages workload authorization policies and evaluates API, A2A, operation, and credential issuance decisions. Receiving services, the Tool Gateway, and the Workload Identity Issuer enforce their respective decisions. Tool execution, request forwarding, and launching Jobs are outside OPA's responsibilities. |
 | **Workload Identity Issuer** | Authenticates workloads and enforces OPA credential issuance decisions. It binds operation JWTs to one scan, one audience, and one action using authoritative repository and scan scope, and supports signing key rotation. |
@@ -221,12 +221,12 @@ OPA centrally manages workload authorization policy. Credential issuance and ope
 | --- | --- |
 | `api` | API Gateway → Orchestrator over a direct internal API. The receiver authenticates the workload, validates the initiation request, consults OPA, and enforces the decision. All protected services authenticate their callers and enforce incoming API authorization, including Finding Processing for job submissions, snapshot reads, and processed result access. |
 | `a2a` | Orchestrator → Tool Gateway → Repository Intelligence or Remediation. The gateway authenticates the caller, validates the structured A2A request and scan-scoped workload identity, and enforces OPA's decision before forwarding. Recipients authenticate the gateway and reject unauthorized direct access. |
-| `operation` | Orchestrator → Tool Gateway → approved execution record reference in BullMQ → Worker Dispatcher → isolated Kubernetes Job. The gateway authenticates, validates and enforces OPA's decision before persisting the approved execution record and publishing its reference. The dispatcher independently validates the execution request before launching a registered template. |
-| `credential_issuance` | The Workload Identity Issuer authenticates the requester, verifies its scan assignment and current authoritative scan scope, and enforces OPA’s credential issuance decision before signing. A credential does not replace independent authorization at the operation boundary. |
+| `operation` | Orchestrator → Tool Gateway → approved execution record reference in BullMQ → Worker Dispatcher → isolated Kubernetes Job. The gateway authenticates, validates current scan scope and assignment, and enforces OPA's decision before persisting the approved execution record and publishing its reference. The dispatcher independently validates current assignment and execution authorization before launching a registered template. |
+| `credential_issuance` | The Workload Identity Issuer authenticates the requester with Kubernetes TokenReview, verifies its scan assignment credential and current authoritative scope with the API Gateway, and enforces OPA’s credential issuance decision before signing. A credential does not replace independent authorization at the operation boundary. |
 
 Deny Orchestrator access to the Kubernetes API, direct agent publishing of execution jobs, agent calls that bypass the Tool Gateway, and agent-issued workload JWTs. Fail closed if authentication, request validation, policy decisions, or independent verification cannot establish authorization.
 
-Effective permissions are the intersection of registered workload permissions and authoritative scan-specific permissions. Decisions consider authenticated workload identity, requested action, target resource, authorized repository and commit SHA when available, lifecycle state, audience, and token validity. Verify agent-supplied claims about scope, lifecycle, and permissions against trusted sources. A compromised Orchestrator must be unable to expand permissions, switch repositories or snapshots, use unregistered tools, create arbitrary Jobs, read unrelated scan data, or invoke agents outside the authorized workflow.
+Effective permissions are the intersection of registered workload permissions and authoritative scan-specific permissions. Decisions consider authenticated workload identity, requested action, target resource, authorized repository and commit SHA when available, lifecycle state, audience, and token validity. Verify agent-supplied claims about scope, lifecycle, and permissions against trusted sources. The operation boundary independently prevents permission expansion, repository or snapshot substitution, unregistered tools, arbitrary Jobs, unauthorized scan access and agent invocations outside the authorized workflow. A compromised shared Orchestrator process may access the assignments already held by that process.
 
 The dedicated issuer authenticates the requesting workload and binds each operation JWT to one scan, one audience, and one action before signing. Repository and applicable verified snapshot targets come from authoritative scan scope. Authorization at issuance and operation execution are independent. The issuer prevents callers from inventing identities, modifying scope, or impersonating other workloads. Agents cannot access signing keys. Workers use narrowly scoped job credentials bound to the authorized scan and job for artifact transfers. Scanner workers receive no credentials granting Kubernetes API access. Signature and key rotation, audience validation, and expiry are part of the intended trust boundary.
 
@@ -237,18 +237,24 @@ The dedicated issuer authenticates the requesting workload and binds each operat
 | `iss` | Trusted issuer |
 | `aud` | Single intended receiver for the operation JWT |
 | `iat` | Issuance time |
-| `exp` | Expiration time |
+| `exp` | Expiration time bounded by the operation TTL and authoritative assignment expiry |
 | `jti` | Unique token identifier |
 | `reg.runId` | Authorized scan identifier |
+| `reg.assignmentId` | Identifier of the verified assignment for the scan and requesting workload |
 | `reg.targets` | Authorized target resources |
 | `reg.actions` | Exactly one authorized operation |
+
+The API Gateway persists optional assignment metadata and a SHA-256 credential hash inside the existing scan record. It creates one Orchestrator assignment per scan when the scan is Initializing. The initial lifetime is 1,800 seconds, configurable from 60 to 3,600 seconds. The assignment can support issuance during Initializing and Running while active and unexpired. Entering Cancelling or a terminal state revokes any active assignment in the same scan write. Renewal, reassignment, reactivation and recovery are deferred.
+
+The Orchestrator receives the scan-specific assignment credential through the future authenticated initiation handoff. It retains the credential in deterministic execution context outside model-visible data. For issuance, the API Gateway verifies the authenticated issuer's request containing the TokenReview-derived workload and the assignment credential, and returns current scope and safe assignment metadata. OPA evaluates verified metadata and scope without the secret. The Tool Gateway and Worker Dispatcher use the assignment ID and authenticated workload to check current assignment validity. The original assignment credential stays out of operation JWTs, queues and worker inputs.
 
 See the [issuer implementation and activation requirements](apps/workload-identity-issuer/README.md) for the operation JWT wire format and deferred token exchange and verification.
 
 ```mermaid
 flowchart TD
     Requester["Requesting workload"] -->|"Authenticate to issuer"| Issuer["Workload Identity Issuer"]
-    Scope["API-owned authoritative scan state"] --> Issuer
+    Scope["API-owned authoritative scan state"] -->|"Verify assignment credential and return current scope"| Issuer
+    Scope -->|"Recheck current assignment"| Tool
     Issuer -->|"Short-lived signed JWT with audience and scoped permissions"| Caller["Authenticated caller"]
     Issuer -->|"Short-lived credential scoped to scan and job"| Worker["Authorized Job"]
     Worker -->|"Artifact or result API"| Receiver

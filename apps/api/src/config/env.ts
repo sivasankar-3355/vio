@@ -1,5 +1,6 @@
 import { DatabaseConfigError, parseDatabaseConfig, type DatabaseConfig } from '@vio/database';
 import { z } from 'zod';
+import { assignmentLifetime } from '../scans/assignment-policy';
 
 function positiveInteger(max: number) {
   return z
@@ -32,6 +33,7 @@ const environmentSchema = z.object({
     .default('100kb'),
   // The memory store uses a Node timer. Larger intervals overflow its maximum delay.
   RATE_LIMIT_WINDOW_MS: positiveInteger(2_147_483_647).prefault('60000'),
+  SCAN_ASSIGNMENT_TTL_SECONDS: positiveInteger(3600).pipe(assignmentLifetime).prefault('1800'),
   RATE_LIMIT_MAX_REQUESTS: positiveInteger(Number.MAX_SAFE_INTEGER).prefault('120'),
 });
 

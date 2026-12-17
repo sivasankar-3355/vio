@@ -23,6 +23,7 @@ describe('API environment', () => {
       REQUEST_BODY_LIMIT: '100kb',
       RATE_LIMIT_WINDOW_MS: 60_000,
       RATE_LIMIT_MAX_REQUESTS: 120,
+      SCAN_ASSIGNMENT_TTL_SECONDS: 1800,
       database,
     });
   });
@@ -39,6 +40,7 @@ describe('API environment', () => {
         REQUEST_BODY_LIMIT: '10kb',
         RATE_LIMIT_WINDOW_MS: '5000',
         RATE_LIMIT_MAX_REQUESTS: '10',
+        SCAN_ASSIGNMENT_TTL_SECONDS: '60',
       }),
     ).toEqual({
       NODE_ENV: 'test',
@@ -49,12 +51,16 @@ describe('API environment', () => {
       REQUEST_BODY_LIMIT: '10kb',
       RATE_LIMIT_WINDOW_MS: 5000,
       RATE_LIMIT_MAX_REQUESTS: 10,
+      SCAN_ASSIGNMENT_TTL_SECONDS: 60,
       database,
     });
   });
 
   it.each([
     ['PORT', '0'],
+    ['SCAN_ASSIGNMENT_TTL_SECONDS', '59'],
+    ['SCAN_ASSIGNMENT_TTL_SECONDS', '3601'],
+    ['SCAN_ASSIGNMENT_TTL_SECONDS', '60.5'],
     ['PORT', '65536'],
     ['PORT', '3e3'],
     ['PORT', ''],

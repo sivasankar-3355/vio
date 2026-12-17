@@ -1,4 +1,6 @@
 import {
+  ASSIGNED_SCAN_WORKLOAD,
+  ASSIGNMENT_STATUSES,
   SCAN_STATUSES,
   type ScanActionId,
   type ScanId,
@@ -9,6 +11,13 @@ import {
 } from '@vio/shared-types';
 import { Schema, mongo, type Connection } from 'mongoose';
 import { AppError } from '../errors/app-error';
+import { credentialHash } from './assignment-credentials';
+import {
+  assignmentExpiryProjection,
+  assignmentMetadata,
+  assignmentSeed,
+  type AssignmentMetadata,
+} from './assignment-policy';
 import { scanHistoryQuery, type ScanHistoryQuery } from './scan-history';
 import {
   approvedActions,
@@ -28,9 +37,10 @@ interface ScanDocument extends ScanScope {
   startedAt?: Date;
   completedAt?: Date;
   snapshot?: SnapshotReference;
+  assignment?: AssignmentMetadata;
 }
 
-export interface ScanRecord extends Omit<ScanDocument, '_id'> {
+export interface ScanRecord extends Omit<ScanDocument, '_id' | 'assignment'> {
   readonly scanId: ScanId;
 }
 
@@ -73,6 +83,35 @@ export interface ScanRepository {
   listSummaries(query: ScanHistoryQuery): Promise<ScanSummary[]>;
   transition(scanId: ScanId, change: ScanTransitionRequest): Promise<ScanRecord>;
 }
+
+export interface ScanAssignmentRepository {
+  establishAssignment(scanId: ScanId, seed: unknown): Promise<Date>;
+  findForAssignment(
+    scanId: ScanId,
+  ): Promise<{ scan: ScanRecord; assignment?: AssignmentMetadata } | null>;
+  revokeAssignment(scanId: ScanId, assignmentId: string): Promise<boolean>;
+}
+
+const assignmentSchema = new Schema<AssignmentMetadata>(
+  {
+    assignmentId: {
+      type: String,
+      required: true,
+      validate: (value: string) => scanIdentifier.safeParse(value).success,
+    },
+    workloadId: { type: String, required: true, enum: [ASSIGNED_SCAN_WORKLOAD] },
+    credentialHash: {
+      type: String,
+      required: true,
+      validate: (value: string) => credentialHash.safeParse(value).success,
+    },
+    status: { type: String, required: true, enum: ASSIGNMENT_STATUSES },
+    assignedAt: { type: Date, required: true },
+    expiresAt: { type: Date, required: true },
+    revokedAt: Date,
+  },
+  { _id: false, strict: 'throw' },
+);
 
 const snapshotSchema = new Schema<SnapshotReference>(
   {
@@ -128,6 +167,12 @@ const scanSchema = new Schema<ScanDocument>(
     startedAt: Date,
     completedAt: Date,
     snapshot: snapshotSchema,
+    assignment: {
+      type: assignmentSchema,
+      select: false,
+      validate: (value: { toObject(): unknown }) =>
+        assignmentMetadata.safeParse(value.toObject()).success,
+    },
   },
   {
     collection: 'scans',
@@ -201,8 +246,11 @@ async function runQuery<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-export function createScanRepository(connection: Connection): ScanRepository {
+export function createScanRepository(
+  connection: Connection,
+): ScanRepository & ScanAssignmentRepository {
   const model = connection.model<ScanDocument>('Scan', scanSchema);
+  const collection = connection.collection<ScanDocument>('scans');
 
   async function findById(scanId: ScanId): Promise<ScanRecord> {
     const id = checkedId(scanId);
@@ -214,6 +262,76 @@ export function createScanRepository(connection: Connection): ScanRepository {
   }
 
   return {
+    async establishAssignment(scanId, seed) {
+      const id = checkedId(scanId);
+      const parsed = assignmentSeed.safeParse(seed);
+      if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid request');
+      const { assignmentId, credentialHash, lifetimeSeconds } = parsed.data;
+      const document = await runQuery(() =>
+        collection.findOneAndUpdate(
+          { _id: id, status: 'INITIALIZING', assignment: { $exists: false } },
+          [
+            {
+              $set: {
+                assignment: {
+                  assignmentId,
+                  workloadId: ASSIGNED_SCAN_WORKLOAD,
+                  credentialHash,
+                  status: 'ACTIVE',
+                  assignedAt: '$$NOW',
+                  expiresAt: {
+                    $dateAdd: { startDate: '$$NOW', unit: 'second', amount: lifetimeSeconds },
+                  },
+                },
+                updatedAt: '$$NOW',
+              },
+            },
+          ],
+          {
+            returnDocument: 'after',
+            projection: { 'assignment.expiresAt': 1 },
+            maxTimeMS: queryMaxTimeMs,
+          },
+        ),
+      );
+      if (!document) {
+        throw new AppError(409, 'SCAN_ASSIGNMENT_CONFLICT', 'Scan assignment unavailable');
+      }
+      const expiry = assignmentExpiryProjection.safeParse(document);
+      if (!expiry.success)
+        throw new AppError(503, 'SCAN_STORAGE_ERROR', 'Scan storage unavailable');
+      return expiry.data.assignment.expiresAt;
+    },
+    async findForAssignment(scanId) {
+      const id = checkedId(scanId);
+      const document = await runQuery(() =>
+        model
+          .findOne({ _id: id })
+          .select('+assignment')
+          .read('primary')
+          .maxTimeMS(queryMaxTimeMs)
+          .lean()
+          .exec(),
+      );
+      if (!document) return null;
+      return { scan: toRecord(document), assignment: document.assignment };
+    },
+    async revokeAssignment(scanId, assignmentId) {
+      const id = checkedId(scanId);
+      const parsed = scanIdentifier.safeParse(assignmentId);
+      if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid request');
+      const result = await runQuery(() =>
+        collection.updateOne(
+          { _id: id, 'assignment.assignmentId': parsed.data, 'assignment.status': 'ACTIVE' },
+          {
+            $set: { 'assignment.status': 'REVOKED' },
+            $currentDate: { updatedAt: true, 'assignment.revokedAt': true },
+          },
+          { maxTimeMS: queryMaxTimeMs },
+        ),
+      );
+      return result.modifiedCount === 1;
+    },
     async insert(scanId, scope) {
       const id = checkedId(scanId);
       const result = scanScopeSchema.safeParse(scope);
@@ -279,17 +397,33 @@ export function createScanRepository(connection: Connection): ScanRepository {
           model
             .findOneAndUpdate(
               { _id: id, status: expected },
-              {
-                $set: { status: next },
-                $currentDate: {
-                  updatedAt: true,
-                  ...(next === 'INITIALIZING' && { startedAt: true }),
-                  ...(isTerminal(next) && { completedAt: true }),
+              [
+                {
+                  $set: {
+                    status: next,
+                    updatedAt: '$$NOW',
+                    ...(next === 'INITIALIZING' && { startedAt: '$$NOW' }),
+                    ...(isTerminal(next) && { completedAt: '$$NOW' }),
+                    ...((next === 'CANCELLING' || isTerminal(next)) && {
+                      assignment: {
+                        $cond: [
+                          { $eq: ['$assignment.status', 'ACTIVE'] },
+                          {
+                            $mergeObjects: [
+                              '$assignment',
+                              { status: 'REVOKED', revokedAt: '$$NOW' },
+                            ],
+                          },
+                          { $ifNull: ['$assignment', '$$REMOVE'] },
+                        ],
+                      },
+                    }),
+                  },
                 },
-              },
+              ],
               {
                 returnDocument: 'after',
-                runValidators: true,
+                updatePipeline: true,
                 upsert: false,
                 maxTimeMS: queryMaxTimeMs,
               },

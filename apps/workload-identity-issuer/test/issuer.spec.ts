@@ -1,11 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   OPERATION_TOKEN_AUDIENCE,
   OPERATION_TOKEN_TYPE,
-  type AuthoritativeScanScopeResponse,
+  SCAN_ACTION_IDS,
+  type VerifiedScanAssignment,
   type OperationTokenRequest,
 } from '@vio/shared-types';
 import {
@@ -19,9 +20,10 @@ import {
   UnsecuredJWT,
 } from 'jose';
 import pino from 'pino';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseEnvironment } from '../src/config';
 import { createIssuerFoundation } from '../src/foundation';
+import { prepareCredentialIssuance } from '../src/issuance-context';
 import { startIssuer } from '../src/server';
 import { operationTokenRequest } from '../src/token-request';
 
@@ -29,27 +31,36 @@ let directory: string;
 let active: string;
 let secondary: string;
 let secondaryPrivate: string;
-const scope: AuthoritativeScanScopeResponse = {
+const scope: VerifiedScanAssignment = {
+  assignmentId: randomUUID(),
+  workloadId: 'orchestrator',
+  assignmentExpiresAt: new Date(Date.now() + 1_800_000).toISOString(),
   scanId: randomUUID(),
   repository: {
     canonicalUrl: 'https://github.com/example/repo',
     owner: 'example',
     repository: 'repo',
   },
-  allowedActions: ['repository-checkout', 'sast', 'sca'],
+  allowedActions: SCAN_ACTION_IDS,
   status: 'RUNNING',
   snapshot: { commitSha: 'a'.repeat(40), artifactId: randomUUID() },
 };
 const request: OperationTokenRequest = {
   scanId: scope.scanId,
+  assignmentCredential: randomBytes(32).toString('base64url'),
   audience: OPERATION_TOKEN_AUDIENCE,
   action: 'sast',
 };
-const grant = {
-  identity: { outcome: 'authenticated', workloadId: 'orchestrator' } as const,
-  request,
-  scope,
-};
+const identity = { outcome: 'authenticated', workloadId: 'orchestrator' } as const;
+function authorized(operation = request, assignment = scope) {
+  return {
+    identity,
+    request: operation,
+    assignment,
+    decision: { allow: true, input: prepareCredentialIssuance(identity, operation, assignment) },
+  };
+}
+const grant = authorized();
 const expected = {
   algorithms: ['RS256'],
   issuer: 'vio-workload-identity-issuer',
@@ -100,6 +111,10 @@ describe('operation credential contract', () => {
   it.each([
     { scanId: { $ne: null } },
     { scanId: 'bad' },
+    { assignmentCredential: undefined },
+    { assignmentCredential: 'B'.repeat(43) },
+    { assignmentCredential: request.assignmentCredential + '=' },
+    { assignmentCredential: { $ne: null } },
     { scanId: [scope.scanId] },
     { audience: '*' },
     { audience: 'vio-api-gateway' },
@@ -111,14 +126,22 @@ describe('operation credential contract', () => {
     expect(operationTokenRequest.safeParse({ ...request, ...override }).success).toBe(false);
   });
 
-  it.each(['sub', 'actor', 'iss', 'iat', 'exp', 'jti', 'reg', 'targets', 'alg', 'kid', 'extra'])(
-    'rejects caller-controlled %s',
-    (key) => {
-      expect(operationTokenRequest.safeParse({ ...request, [key]: 'synthetic' }).success).toBe(
-        false,
-      );
-    },
-  );
+  it.each([
+    'sub',
+    'actor',
+    'iss',
+    'iat',
+    'exp',
+    'jti',
+    'reg',
+    'targets',
+    'alg',
+    'kid',
+    'extra',
+    'assignmentId',
+  ])('rejects caller-controlled %s', (key) => {
+    expect(operationTokenRequest.safeParse({ ...request, [key]: 'synthetic' }).success).toBe(false);
+  });
 
   it.each([
     { JWT_TTL_SECONDS: '0' },
@@ -153,6 +176,7 @@ describe('signing and verification', () => {
       jti: payload.jti,
       reg: {
         runId: scope.scanId,
+        assignmentId: scope.assignmentId,
         targets: [{ repositoryUrl: scope.repository.canonicalUrl, snapshot: scope.snapshot }],
         actions: ['sast'],
       },
@@ -175,17 +199,16 @@ describe('signing and verification', () => {
       { ...scope, snapshot: undefined },
     ]) {
       await expect(
-        issuer.signAuthorizedOperation({ ...grant, scope: invalidScope }),
-      ).rejects.toThrow('does not match');
+        issuer.signAuthorizedOperation({ ...grant, assignment: invalidScope }),
+      ).rejects.toThrow('Operation issuance prerequisites not satisfied');
     }
-    const checkout = await issuer.signAuthorizedOperation({
-      ...grant,
-      request: { ...request, action: 'repository-checkout' },
-      scope: { ...scope, snapshot: undefined },
-    });
+    const checkout = await issuer.signAuthorizedOperation(
+      authorized({ ...request, action: 'repository-checkout' }, { ...scope, snapshot: undefined }),
+    );
     const { payload } = await jwtVerify(checkout, verifier(issuer), expected);
     expect(payload.reg).toEqual({
       runId: scope.scanId,
+      assignmentId: scope.assignmentId,
       targets: [{ repositoryUrl: scope.repository.canonicalUrl }],
       actions: ['repository-checkout'],
     });
@@ -196,7 +219,76 @@ describe('signing and verification', () => {
     for (const outcome of ['rejected', 'unavailable'] as const) {
       await expect(
         issuer.signAuthorizedOperation({ ...grant, identity: { outcome } }),
-      ).rejects.toThrow('Authenticated workload required');
+      ).rejects.toThrow('Operation issuance prerequisites not satisfied');
+    }
+  });
+
+  it('refuses missing or mismatched authorization and unusable assignment context', async () => {
+    const issuer = await createIssuerFoundation(config());
+    for (const decision of [
+      undefined,
+      { ...grant.decision, allow: false },
+      { ...grant.decision, input: { ...grant.decision.input, action: 'sca' as const } },
+      {
+        ...grant.decision,
+        input: {
+          ...grant.decision.input,
+          assignment: { ...grant.decision.input.assignment, assignmentId: randomUUID() },
+        },
+      },
+    ]) {
+      await expect(issuer.signAuthorizedOperation({ ...grant, decision })).rejects.toThrow(
+        'Credential issuance authorization required',
+      );
+    }
+    await expect(
+      issuer.signAuthorizedOperation({
+        ...grant,
+        identity: { outcome: 'authenticated', workloadId: 'api' },
+      }),
+    ).rejects.toThrow('Operation issuance prerequisites not satisfied');
+    for (const override of [
+      { assignmentId: 'bad' },
+      { assignmentExpiresAt: new Date(Date.now() - 1).toISOString() },
+      { status: 'CANCELLING' },
+      { credentialHash: 'a'.repeat(64) },
+      { repository: { ...scope.repository, canonicalUrl: 'https://github.com/example/repo.git' } },
+    ]) {
+      expect(() => prepareCredentialIssuance(identity, request, { ...scope, ...override })).toThrow(
+        'Operation issuance prerequisites not satisfied',
+      );
+    }
+  });
+
+  it('caps JWT expiry at the assignment deadline without disclosing the credential', async () => {
+    const issuer = await createIssuerFoundation(config({ JWT_TTL_SECONDS: '300' }));
+    const deadline = Math.floor(Date.now() / 1000) + 30;
+    const token = await issuer.signAuthorizedOperation(
+      authorized(request, {
+        ...scope,
+        assignmentExpiresAt: new Date(deadline * 1000 + 999).toISOString(),
+      }),
+    );
+    const { payload } = await jwtVerify(token, verifier(issuer), expected);
+    expect(payload.exp).toBe(deadline);
+    expect(JSON.stringify(payload)).not.toContain(request.assignmentCredential);
+    expect(JSON.stringify(grant.decision.input)).not.toContain(request.assignmentCredential);
+  });
+
+  it('denies issuance with less than one remaining NumericDate second', async () => {
+    const issuer = await createIssuerFoundation(config());
+    const start = Math.floor(Date.now() / 1000) * 1000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      const context = authorized(request, {
+        ...scope,
+        assignmentExpiresAt: new Date(start + 999).toISOString(),
+      });
+      await expect(issuer.signAuthorizedOperation(context)).rejects.toThrow(
+        'Operation issuance prerequisites not satisfied',
+      );
+    } finally {
+      clock.mockRestore();
     }
   });
 
@@ -379,6 +471,7 @@ describe('issuer HTTP boundary', () => {
       expect(bodyRejected.headers.get('connection')).toBe('close');
       const combined = messages.join('');
       expect(combined).toContain(String(id));
+      expect(combined).not.toContain(request.assignmentCredential);
       expect(combined).not.toMatch(/synthetic|orchestrator|caller-selected-id|BEGIN PRIVATE KEY/);
     } finally {
       const stopping = running.shutdown();

@@ -1,6 +1,6 @@
 # Kubernetes workload identity bootstrap
 
-Module 4.1 uses the approved projected ServiceAccount tokens and Kubernetes TokenReview. Kubernetes authenticates the Pod's ServiceAccount and checks the requested audience. Vio maps the verified identity to a registered workload and applies a receiver-specific bootstrap allowlist. Scan assignment, operation authorization, OPA and runtime Vio credential issuance belong to later work. See the [issuer foundation](../apps/workload-identity-issuer/README.md) for offline RS256 signing. All protected HTTP routes remain unmounted.
+Module 4.1 uses the approved projected ServiceAccount tokens and Kubernetes TokenReview. Kubernetes authenticates the Pod's ServiceAccount and checks the requested audience. Vio maps the verified identity to a registered workload and applies a receiver-specific bootstrap allowlist. Module 4.3 prepares [scan assignment](scan-assignment.md) as a separate verification step. OPA integration, operation authorization and runtime Vio credential issuance remain pending. See the [issuer foundation](../apps/workload-identity-issuer/README.md) for offline RS256 signing. All protected HTTP routes remain unmounted.
 
 ## Accounts and permissions
 

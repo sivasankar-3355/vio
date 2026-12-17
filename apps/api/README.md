@@ -187,6 +187,7 @@ Use `createScanService(repository).create({ repositoryUrl })` within the API Gat
 | `repository` | `canonicalUrl`, `owner`, and `repository` from the validated URL. |
 | `allowedActions` | Maximum scope for that repository. See the [shared action identifiers](../../libs/shared-types/README.md#scan-contracts). |
 | `status` | Lifecycle state, initially `ACCEPTED`. |
+| `assignment` | Optional private Orchestrator assignment metadata. Public projections omit it. |
 | `createdAt`, `updatedAt` | Required timestamps, initially the same. |
 | `startedAt`, `completedAt` | Initially absent. Set on entry to `INITIALIZING` or a terminal state, respectively. |
 | `snapshot` | Initially absent. Future paired reference with `commitSha` and opaque `artifactId`. |
@@ -250,7 +251,7 @@ curl -sS 'http://127.0.0.1:3000/api/v1/scans/79db5800-f0e2-4e01-aed6-01e6b1ca143
 
 The Gateway's internal scope read projects only the validated scan ID, canonical repository, maximum permitted actions, current state and optional snapshot reference from the existing repository. The read has no HTTP registration. The transition payload reuses the existing validator and lifecycle policy. Snapshot binding and Orchestrator initiation are validated contract shapes for later use.
 
-The proposed `/internal/v1` namespace is reserved for authenticated workload traffic. Its endpoints are unmounted, and public scan and findings routes keep their existing behavior. Module 4 must supply receiver authentication, audience checks, scan assignment, operation policy and fail-closed enforcement before protected routes can be mounted. Snapshot binding also requires independently verified checkout and artifact evidence in Module 7. See the [internal API contracts and authorization matrix](../../docs/internal-api-contracts.md).
+The proposed `/internal/v1` namespace is reserved for authenticated workload traffic. Its endpoints are unmounted, and public scan and findings routes keep their existing behavior. Mounting protected routes requires receiver authentication, authenticated TLS, audience checks and operation policy enforcement. The prepared assignment verification service remains transport-independent. Snapshot binding also requires independently verified checkout and artifact evidence in Module 7. See the [internal API contracts and authorization matrix](../../docs/internal-api-contracts.md).
 
 The [Kubernetes workload identity bootstrap](../../docs/workload-identity-bootstrap.md) verifies audience-restricted ServiceAccount authentication. Module 4.2 locates the reusable TokenReview code in the issuer. The Kind probe verifies the Gateway identity with that code, and any future Gateway composition must preserve Nx service boundaries. Gateway bootstrap routes remain unmounted. The existing local public routes retain their access model.
 
@@ -261,3 +262,8 @@ The [Kubernetes workload identity bootstrap](../../docs/workload-identity-bootst
 The gateway is for trusted local access in this module. Workload identity, OPA enforcement, authorized Orchestrator calls, other application schemas, and scan execution are deferred to their assigned modules.
 
 See the [API security regression guide](../../docs/api-security-testing.md) for the endpoint inventory, test commands, OWASP coverage and remaining limitations.
+
+
+## Scan assignment foundation
+
+The Gateway can establish one assignment internally once a scan is `INITIALIZING`. Set `SCAN_ASSIGNMENT_TTL_SECONDS` to an integer from 60 through 3,600, with a default of 1,800. The restricted API identity retains its existing scan privileges. The assignment verification contract is unmounted. See the [scan assignment guide](../../docs/scan-assignment.md) for state rules and trusted handoff requirements.

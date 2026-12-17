@@ -149,8 +149,20 @@ const rule = (shape, clauses = []) => ({
 });
 const currentTimestamps = compare('$gte', '$updatedAt', '$createdAt');
 
-export const validators = {
-  scans: rule(
+const scanAssignment = object(
+  {
+    assignmentId: uuid,
+    workloadId: values('orchestrator'),
+    credentialHash: hex(64),
+    status: values('ACTIVE', 'REVOKED', 'EXPIRED'),
+    assignedAt: date,
+    expiresAt: date,
+  },
+  { revokedAt: date },
+);
+
+function scanValidator(withAssignment) {
+  return rule(
     document(
       {
         repository,
@@ -171,10 +183,54 @@ export const validators = {
         ),
         ...timestamps,
       },
-      { startedAt: date, completedAt: date, snapshot },
+      {
+        startedAt: date,
+        completedAt: date,
+        snapshot,
+        ...(withAssignment && { assignment: scanAssignment }),
+      },
     ),
-    [compare('$eq', '$allowedActions', actions)],
-  ),
+    [
+      compare('$eq', '$allowedActions', actions),
+      ...(withAssignment
+        ? [
+            {
+              $or: [
+                exists('assignment', false),
+                {
+                  $and: [
+                    compare('$gt', '$assignment.expiresAt', '$assignment.assignedAt'),
+                    {
+                      $or: [
+                        {
+                          status: { $in: ['INITIALIZING', 'RUNNING'] },
+                          'assignment.status': 'ACTIVE',
+                          ...exists('assignment.revokedAt', false),
+                        },
+                        {
+                          'assignment.status': 'EXPIRED',
+                          ...exists('assignment.revokedAt', false),
+                        },
+                        {
+                          'assignment.status': 'REVOKED',
+                          ...exists('assignment.revokedAt'),
+                          ...compare('$gte', '$assignment.revokedAt', '$assignment.assignedAt'),
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ]
+        : []),
+    ],
+  );
+}
+
+export const previousScanValidator = scanValidator(false);
+export const validators = {
+  scans: scanValidator(true),
   execution_authorizations: rule(
     document(
       {

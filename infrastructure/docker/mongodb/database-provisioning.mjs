@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { validators } from './database-validators.mjs';
+import { previousScanValidator, validators } from './database-validators.mjs';
 
 const index = (name, key, options = {}) => ({ name, key, ...options });
 const partial = (field) => ({ partialFilterExpression: { [field]: { $exists: true } } });
@@ -124,9 +124,11 @@ export async function provisionDatabase(db, apiAccount) {
       );
     }
     const hasValidator = Object.keys(options.validator ?? {}).length > 0;
+    const upgradeScanValidator =
+      name === 'scans' && isDeepStrictEqual(options.validator, previousScanValidator);
     if (
       hasValidator &&
-      (!isDeepStrictEqual(options.validator, validator) ||
+      ((!upgradeScanValidator && !isDeepStrictEqual(options.validator, validator)) ||
         (options.validationLevel ?? 'strict') !== 'strict' ||
         (options.validationAction ?? 'error') !== 'error')
     ) {
@@ -164,7 +166,7 @@ export async function provisionDatabase(db, apiAccount) {
       else missing.push(expected);
     }
     if (missing.length) plan.push(() => collection.createIndexes(missing, operationLimit));
-    if (!hasValidator)
+    if (!hasValidator || upgradeScanValidator)
       plan.push(() =>
         db.command({ collMod: name, validator, ...strictValidation, ...operationLimit }),
       );

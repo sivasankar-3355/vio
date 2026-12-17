@@ -2,10 +2,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
+import { connectDatabase } from '@vio/database';
 import { SCAN_ACTION_IDS } from '@vio/shared-types';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { parseEnvironment } from '../../../apps/api/src/config/env';
 import { createLogger } from '../../../apps/api/src/config/logger';
+import { createScanAssignmentService } from '../../../apps/api/src/scans/assignment-service';
+import { createScanRepository } from '../../../apps/api/src/scans/scan-repository';
 import { startGateway } from '../../../apps/api/src/server';
 import { artifactFixtures } from '../../../apps/finding-processing/test/artifact-fixtures';
 import {
@@ -13,7 +16,7 @@ import {
   recommendationFixture,
 } from '../../../apps/finding-processing/test/fixtures';
 import { provisionDatabase, roles } from './database-provisioning.mjs';
-import { validators } from './database-validators.mjs';
+import { previousScanValidator, validators } from './database-validators.mjs';
 
 const databaseName = 'vio_test_database_' + randomBytes(10).toString('hex');
 const adminClients = [];
@@ -730,4 +733,166 @@ it('upgrades exactly the previous API grants and leaves the resulting role repea
   } = await admin.command({ rolesInfo: apiRole, showPrivileges: true });
   expect(role.privileges).toEqual(expect.arrayContaining(grants));
   expect(role.privileges).toHaveLength(3);
+});
+
+it('upgrades the exact previous validator, retaining old records, indexes and runtime permissions', async () => {
+  const scans = admin.collection('scans');
+  const legacy = { ...fixtures.scans[1], _id: randomUUID(), status: 'ACCEPTED' };
+  await admin.command({ collMod: 'scans', validator: previousScanValidator });
+  await scans.insertOne(legacy);
+  await provisionDatabase(admin);
+  await provisionDatabase(admin);
+  expect(await scans.findOne({ _id: legacy._id })).toEqual(legacy);
+  const [actual] = await admin.listCollections({ name: 'scans' }).toArray();
+  expect(actual.options.validator).toEqual(validators.scans);
+});
+
+it('enforces assignment persistence, concurrent establishment, verification and revocation', async () => {
+  const connection = await connectDatabase(
+    parseEnvironment({ MONGODB_URI: apiUri.href }).database,
+    createLogger('silent'),
+  );
+  try {
+    const scans = createScanRepository(connection.connection);
+    const assignments = createScanAssignmentService(scans, 1800);
+    const newScan = async () => {
+      const scanId = randomUUID();
+      await scans.insert(scanId, { repository, allowedActions: SCAN_ACTION_IDS });
+      await expect(assignments.establish(scanId)).rejects.toMatchObject({
+        code: 'SCAN_ASSIGNMENT_CONFLICT',
+      });
+      await scans.transition(scanId, { expected: 'ACCEPTED', next: 'INITIALIZING' });
+      return scanId;
+    };
+    const scanId = await newScan();
+    const competing = await Promise.allSettled([
+      assignments.establish(scanId),
+      assignments.establish(scanId),
+    ]);
+    expect(competing.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    const winner = competing.find((result) => result.status === 'fulfilled');
+    if (!winner) throw new Error('No assignment established');
+    const handoff = winner.value;
+    const request = {
+      workloadId: 'orchestrator',
+      assignmentCredential: handoff.assignmentCredential,
+    };
+    const verified = await assignments.verify(scanId, request);
+    const assigned = await dbByRole.get(apiRole).collection('scans').findOne({ _id: scanId });
+    expect(assigned.assignment).toMatchObject({
+      status: 'ACTIVE',
+      assignmentId: verified.assignmentId,
+    });
+    expect(assigned.assignment.expiresAt - assigned.assignment.assignedAt).toBe(1800_000);
+    expect(assigned.assignment.credentialHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(assigned)).not.toContain(handoff.assignmentCredential);
+    expect(await scans.findById(scanId)).not.toHaveProperty('assignment');
+    expect(await scans.findSummaryById(scanId)).not.toHaveProperty('assignment');
+
+    const otherScan = await newScan();
+    await assignments.establish(otherScan);
+    await expect(assignments.verify(otherScan, request)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+
+    await scans.transition(scanId, { expected: 'INITIALIZING', next: 'RUNNING' });
+    expect((await assignments.verify(scanId, request)).status).toBe('RUNNING');
+    const racing = await Promise.all([
+      scans.transition(scanId, { expected: 'RUNNING', next: 'CANCELLING' }),
+      assignments.revoke(scanId, verified.assignmentId),
+    ]);
+    const revoked = await dbByRole.get(apiRole).collection('scans').findOne({ _id: scanId });
+    expect(racing[0].status).toBe('CANCELLING');
+    expect(revoked.assignment).toMatchObject({ status: 'REVOKED', revokedAt: expect.any(Date) });
+    expect(await assignments.revoke(scanId, verified.assignmentId)).toBe(false);
+    await scans.transition(scanId, { expected: 'CANCELLING', next: 'CANCELLED' });
+    expect((await admin.collection('scans').findOne({ _id: scanId })).assignment.revokedAt).toEqual(
+      revoked.assignment.revokedAt,
+    );
+    await expect(assignments.verify(scanId, request)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(assignments.establish(scanId)).rejects.toMatchObject({
+      code: 'SCAN_ASSIGNMENT_CONFLICT',
+    });
+
+    const terminalRace = await newScan();
+    const terminalOutcomes = await Promise.allSettled([
+      assignments.establish(terminalRace),
+      scans.transition(terminalRace, { expected: 'INITIALIZING', next: 'FAILED' }),
+    ]);
+    expect(terminalOutcomes[1].status).toBe('fulfilled');
+    const terminal = await scans.findForAssignment(terminalRace);
+    expect(terminal.scan.status).toBe('FAILED');
+    expect(terminal.assignment?.status).not.toBe('ACTIVE');
+    if (terminalOutcomes[0].status === 'fulfilled') {
+      expect(terminal.assignment.revokedAt).toEqual(terminal.scan.completedAt);
+    }
+
+    const second = await newScan();
+    const secondHandoff = await assignments.establish(second);
+    const secondRequest = { ...request, assignmentCredential: secondHandoff.assignmentCredential };
+    const secondVerified = await assignments.verify(second, secondRequest);
+    expect(await assignments.revoke(second, randomUUID())).toBe(false);
+    expect(await assignments.revoke(second, secondVerified.assignmentId)).toBe(true);
+    await expect(assignments.verify(second, secondRequest)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    await expect(assignments.establish(second)).rejects.toMatchObject({
+      code: 'SCAN_ASSIGNMENT_CONFLICT',
+    });
+
+    const expired = await newScan();
+    const expiredHandoff = await assignments.establish(expired);
+    const expiredTimestamps = {
+      'assignment.assignedAt': new Date(Date.now() - 120_000),
+      'assignment.expiresAt': new Date(Date.now() - 60_000),
+    };
+    await admin.collection('scans').updateOne({ _id: expired }, { $set: expiredTimestamps });
+    const expiredRequest = {
+      ...request,
+      assignmentCredential: expiredHandoff.assignmentCredential,
+    };
+    await expect(assignments.verify(expired, expiredRequest)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    await expect(assignments.establish(expired)).rejects.toMatchObject({
+      code: 'SCAN_ASSIGNMENT_CONFLICT',
+    });
+  } finally {
+    await connection.close();
+  }
+});
+
+it('rejects invalid assignment documents through the restricted MongoDB identity', async () => {
+  const scans = dbByRole.get(apiRole).collection('scans');
+  const base = {
+    assignmentId: randomUUID(),
+    workloadId: 'orchestrator',
+    credentialHash: 'a'.repeat(64),
+    status: 'ACTIVE',
+    assignedAt: new Date(),
+    expiresAt: new Date(Date.now() + 1800_000),
+  };
+  for (const assignment of [
+    { ...base, credentialHash: 'bad' },
+    { ...base, assignmentCredential: 'synthetic' },
+    { ...base, expiresAt: base.assignedAt },
+    { ...base, status: 'REVOKED' },
+  ]) {
+    await expect(
+      scans.insertOne({
+        ...fixtures.scans[1],
+        _id: randomUUID(),
+        status: 'INITIALIZING',
+        assignment,
+      }),
+    ).rejects.toMatchObject({ code: 121 });
+  }
+  await expect(
+    scans.insertOne({
+      ...fixtures.scans[1],
+      _id: randomUUID(),
+      status: 'FAILED',
+      assignment: base,
+    }),
+  ).rejects.toMatchObject({ code: 121 });
 });

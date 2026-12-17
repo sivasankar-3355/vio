@@ -6,6 +6,7 @@ export const OPERATION_TOKEN_TYPE = 'vio-operation+jwt';
 
 export interface OperationTokenRequest {
   readonly scanId: ScanId;
+  readonly assignmentCredential: string;
   readonly audience: typeof OPERATION_TOKEN_AUDIENCE;
   readonly action: ScanActionId;
 }
@@ -20,6 +21,7 @@ export interface OperationTokenClaims {
   readonly jti: string;
   readonly reg: {
     readonly runId: ScanId;
+    readonly assignmentId: string;
     readonly targets: readonly [
       { readonly repositoryUrl: string; readonly snapshot?: SnapshotReference },
     ];

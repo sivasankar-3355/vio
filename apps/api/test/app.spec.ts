@@ -162,6 +162,9 @@ describe('POST /api/v1/scans', () => {
       { ...input, allowedActions: ['*'] },
       { ...input, snapshot: { artifactId: 'fixture-artifact' } },
       { ...input, storageId: 'fixture-storage' },
+      { ...input, assignment: { status: 'ACTIVE' } },
+      { ...input, assignmentCredential: 'synthetic-assignment-credential' },
+      { ...input, credentialHash: 'synthetic-credential-hash' },
       { ...input, $set: { status: 'RUNNING' } },
       ...['unexpected', 'scanId', 'scope', 'allowedActions', 'status', 'snapshot', 'createdAt'].map(
         (field) => ({ ...input, [field]: 'caller-supplied' }),
@@ -511,10 +514,22 @@ describe('POST /api/v1/scans/:scanId/cancel', () => {
       expect(app.update).toHaveBeenNthCalledWith(
         attempt,
         { _id: scanId, status: 'ACCEPTED' },
-        {
-          $set: { status: 'CANCELLED' },
-          $currentDate: { updatedAt: true, completedAt: true },
-        },
+        [
+          {
+            $set: {
+              status: 'CANCELLED',
+              updatedAt: '$$NOW',
+              completedAt: '$$NOW',
+              assignment: {
+                $cond: [
+                  { $eq: ['$assignment.status', 'ACTIVE'] },
+                  { $mergeObjects: ['$assignment', { status: 'REVOKED', revokedAt: '$$NOW' }] },
+                  { $ifNull: ['$assignment', '$$REMOVE'] },
+                ],
+              },
+            },
+          },
+        ],
         expect.objectContaining({ upsert: false, maxTimeMS: 2000 }),
       );
     }
@@ -563,6 +578,9 @@ describe('POST /api/v1/scans/:scanId/cancel', () => {
 
   it.each([
     { status: 'CANCELLED' },
+    { assignment: { status: 'ACTIVE' } },
+    { assignmentCredential: 'synthetic-assignment-credential' },
+    { credentialHash: 'synthetic-credential-hash' },
     { allowedActions: ['*'] },
     { storageId: 'fixture-storage' },
     { repository: scope.repository },

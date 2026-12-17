@@ -39,6 +39,8 @@ node infrastructure/docker/mongodb/provision-database.mjs
 
 Pause Vio writers before provisioning. The command verifies or creates all eight application collections, installs strict validators and indexes, and provisions the collection-scoped roles. It preserves the existing volume, reports incompatible records or conflicting definitions, and grants only the scan role to the dedicated API identity. It can also create a missing API identity with the configured dedicated password. See the [database security inventory](../../../docs/database-security.md) for exact grants, indexes and migration steps.
 
+The same command upgrades the known pre-4.3 scan validator after checking that existing documents satisfy the new schema. It preserves existing scan records and privileges. Existing records require no backfill. The opt-in `npm run test:database:integration` suite exercises the upgrade and assignment races in its own disposable database.
+
 Run the opt-in scan integration tests after provisioning:
 
 ```sh

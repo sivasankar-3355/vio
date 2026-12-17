@@ -10,7 +10,18 @@ async function main() {
     throw new Error('Issuer environment unavailable');
   }
   const config = parseEnvironment(process.env);
-  const logger = pino({ name: 'vio-workload-identity-issuer', level: config.LOG_LEVEL });
+  const logger = pino({
+    name: 'vio-workload-identity-issuer',
+    level: config.LOG_LEVEL,
+    redact: [
+      'req.headers',
+      'req.body',
+      'assignmentCredential',
+      'credentialHash',
+      '*.assignmentCredential',
+      '*.credentialHash',
+    ],
+  });
   const controller = new AbortController();
   const stop = () => controller.abort();
   process.on('SIGINT', stop);

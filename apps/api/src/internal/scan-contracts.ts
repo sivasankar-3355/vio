@@ -1,4 +1,6 @@
 import {
+  ASSIGNED_SCAN_WORKLOAD,
+  ASSIGNMENT_SCAN_STATUSES,
   INTERNAL_API_ERRORS,
   type AuthoritativeScanScopeResponse,
   type InternalApiErrorResponse,
@@ -6,8 +8,11 @@ import {
   type ScanTransitionResponse,
   type SnapshotBindingRequest,
   type SnapshotBindingResponse,
+  type VerifiedScanAssignment,
+  type VerifyScanAssignmentRequest,
 } from '@vio/shared-types';
 import { z } from 'zod';
+import { assignmentCredential } from '../scans/assignment-credentials';
 import { gitCommitSha, scanIdentifier, scanScopeSchema, scanStatus } from '../scans/scan-policy';
 
 const scanTarget = z.strictObject({ scanId: scanIdentifier });
@@ -54,3 +59,15 @@ export const internalApiErrorResponse = z.strictObject({
     })
     .refine(({ code, message }) => INTERNAL_API_ERRORS[code] === message),
 }) satisfies z.ZodType<InternalApiErrorResponse>;
+
+export const verifyScanAssignmentRequest = z.strictObject({
+  workloadId: z.literal(ASSIGNED_SCAN_WORKLOAD),
+  assignmentCredential,
+}) satisfies z.ZodType<VerifyScanAssignmentRequest>;
+
+export const verifiedScanAssignment = authoritativeScanScopeResponse.extend({
+  assignmentId: scanIdentifier,
+  workloadId: z.literal(ASSIGNED_SCAN_WORKLOAD),
+  assignmentExpiresAt: z.iso.datetime({ precision: 3 }),
+  status: z.enum(ASSIGNMENT_SCAN_STATUSES),
+}) satisfies z.ZodType<VerifiedScanAssignment>;

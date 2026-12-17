@@ -70,3 +70,10 @@ The isolated integration suite verifies both HTTP retrieval scopes, stable pagin
 Collection roles limit which resources a credential can access. A credential with `update` on a collection can still write fields outside the repository's ordinary update contract if the new document remains schema-valid. MongoDB validators check stored shape and selected within-document relationships. They cannot establish workload identity, authenticate evidence, verify cross-collection associations, compare prior lifecycle state, perform scan authorization or policy decisions, sanitize arbitrary content, or defend against prompt injection. Preserve application Zod and Mongoose validation, conditional updates, and future workload identity and OPA checks. Atomic execution claims provide a single database winner. Distributed job reconciliation is still required.
 
 The [API security regression guide](api-security-testing.md) records Module 3.6 results for restricted database and HTTP operations, authentication error codes and concurrent lifecycle tests.
+
+
+## Scan assignment metadata
+
+The existing `scans` validator accepts optional assignment metadata and preserves old records. It requires the known Orchestrator workload, a UUID v4 assignment ID, a lowercase SHA-256 digest, ordered BSON timestamps, eligible scan states for active assignments and a valid revocation timestamp when revoked. The new validator rejects raw credentials. Existing API role grants and indexes are unchanged. Public projections exclude all assignment metadata.
+
+The provisioning script recognizes the exact previous scan validator with strict/error settings. It preflights documents before updating that validator in place. Unknown validator drift and incompatible documents still stop provisioning. Pause writers and run the regular administrative provisioning command. There is no data backfill. Verification immediately denies elapsed expirations while the stored status can remain ACTIVE. No TTL index is installed. See the [assignment design](scan-assignment.md).

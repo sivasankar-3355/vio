@@ -103,6 +103,11 @@ it('keeps protected scan routes unmounted in the production Gateway composition'
           method: 'POST',
           body: { checkoutExecutionId: scanId, commitSha: 'a'.repeat(40), artifactId: scanId },
         },
+        {
+          path: '/scans/' + scanId + '/assignment/verify',
+          method: 'POST',
+          body: { workloadId: 'orchestrator', assignmentCredential: 'A'.repeat(43) },
+        },
         { path: '/scans/initiate', method: 'POST', body: { scanId } },
       ];
       const headerCases: HeadersInit[] = [
@@ -140,6 +145,7 @@ it('keeps protected scan routes unmounted in the production Gateway composition'
         ['PATCH', '/api/v1/scans/' + scanId],
         ['DELETE', '/api/v1/scans/' + scanId],
         ['POST', '/internal/v1/workload-tokens'],
+        ['POST', '/internal/v1/tokens'],
         ['POST', '/api/v1/workload-tokens'],
       ]) {
         expect((await request(base + path, { method })).status).toBe(404);

@@ -26,9 +26,17 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 3.6 | Complete | API security regression suite, strict scan creation query validation and OWASP coverage inventory |
 | 4.1 | Complete | Kubernetes ServiceAccount bootstrap, TokenReview client and verified local RBAC |
 | 4.2 | Complete | Workload Identity Issuer foundation, operation-scoped RS256 signing, public JWKS and verified local key provisioning |
+| 4.3 | Complete | Trusted scan assignment persistence, revocation and assignment-aware operation credentials |
 | Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1–3 and Modules 4.1–4.2 are complete. The remaining workload identity and authorization work in Module 4 is pending.
+Modules 1–3 and Modules 4.1–4.3 are complete. The remaining workload identity and authorization work in Module 4 is pending.
+
+## Trusted scan assignment
+
+- Implemented the approved Architecture v1.0 assignment amendment. The Gateway owns a single Orchestrator assignment inside the existing scan record. It stores only the SHA-256 hash of a 32-byte random Base64URL credential. Assignment establishment requires `INITIALIZING`. Verification requires `INITIALIZING` or `RUNNING` and an active, unexpired assignment for the TokenReview-derived workload. The lifetime defaults to 1,800 seconds and accepts 60–3,600. Entering `CANCELLING` or a terminal state revokes the active assignment in the same write.
+- Prepared the Gateway verification contract and deterministic Orchestrator handoff. RS256 issuance now requires verified assignment scope and an explicit allow bound to the exact prepared policy input. The JWT carries `reg.assignmentId` and expires no later than the assignment. Both credential-bearing HTTP routes remain unmounted. Public DTOs exclude assignment data.
+- Confirmed the local Kind TokenReview role still grants only token review creation and is bound only to the Gateway and issuer. Offline bootstrap, signing and route tests passed. Uncached workspace verification passed formatting, 12 lint and type-check targets, seven Nx test tasks, 161 standalone tests and 12 builds. All 56 opt-in MongoDB tests passed, including the validator upgrade, assignment race, expiry, cross-scan denial and preserved public projections. Provisioning verified the local validator and existing roles and indexes. MongoDB was returned to its stopped state with the volume preserved. Audit found eight low and five moderate development dependency entries, zero high or critical and zero production entries.
+- Authenticated application TLS, live assignment verification and OPA clients, receiver JWT validation, downstream assignment enforcement, recovery and process-level isolation remain pending. See the [assignment design and verification contracts](docs/scan-assignment.md).
 
 ## Workload Identity Issuer foundation
 
@@ -219,7 +227,7 @@ The underlying advisories are [GHSA-4x64-245j-54h4](https://github.com/advisorie
 
 ## Outstanding design decisions
 
-- Trusted scan assignment, application TLS provisioning, token exchange and delegation, production JWT verification, live JWKS trust and cache invalidation.
+- Application TLS provisioning, network-based assignment verification and issuance, downstream assignment enforcement, token exchange and delegation, production JWT verification, live JWKS trust and cache invalidation.
 - GridFS archive and metadata formats, transfer limits, authorized retrieval contracts, retention, and cleanup.
 - Worker result and status contracts, retry and reconciliation behavior, and persistence interfaces.
 - Concrete native admission rules and restricted checkout and scanner egress mechanisms.
