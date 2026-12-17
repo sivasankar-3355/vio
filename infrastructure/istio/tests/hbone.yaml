@@ -1,0 +1,39 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: destination-hbone
+  namespace: vio-ambient-test
+spec:
+  podSelector:
+    matchLabels:
+      probe: destination
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              probe: allowed
+      ports:
+        - port: 15008
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: client-hbone
+  namespace: vio-ambient-test
+spec:
+  podSelector:
+    matchExpressions:
+      - key: probe
+        operator: In
+        values: [allowed, denied]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              probe: destination
+      ports:
+        - port: 15008
+          protocol: TCP

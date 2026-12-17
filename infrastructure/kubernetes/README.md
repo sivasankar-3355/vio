@@ -7,3 +7,5 @@ The Kind overlay provisions the [workload identity foundation](../../docs/worklo
 The [local issuer key mount check](overlays/kind/examples/issuer-key-mount.yaml) sits outside the overlay. The [issuer guide](../../apps/workload-identity-issuer/README.md#kind-key-provisioning) covers ephemeral Secret provisioning and cleanup. The check adds no runtime RBAC.
 
 Module 4.5 adds an independently applied [OPA Kustomize deployment](../opa/README.md). It uses the existing OPA ServiceAccount and an OPA-specific deny-all NetworkPolicy. The identity overlay can still be applied by itself.
+
+The [Istio Ambient guide](../istio/README.md) covers the separately installed Kind mesh, Calico chaining, confined infrastructure privileges and disposable connectivity tests. Keep application namespaces unenrolled until workload and policy review.

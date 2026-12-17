@@ -21,6 +21,7 @@ The first deployment is for a trusted local environment. Public exposure without
 | Persistence and execution | MongoDB for scan data and temporary GridFS artifacts, Redis and BullMQ for execution and results queues |
 | Inference and retrieval | Qwen through Ollama, Qdrant only when vector retrieval is required |
 | Authorization and communication | OPA for deterministic policy decisions, structured and authenticated A2A requests, short-lived workload JWTs |
+| Mesh transport | Istio Ambient with Istiod, Istio CNI and ztunnel layered over Calico, plus Gateway API resources for selective future waypoints |
 | Packaging and deployment | Docker images, Kubernetes, Kind locally, EKS later, Kustomize base and environment overlays |
 
 Add dependencies and infrastructure as requirements justify them.
@@ -380,6 +381,14 @@ Use Deployments and Services where appropriate for long-running components. Use 
 | Supply chain and sandboxing | Trusted and pinned images, image scanning and supply chain verification, and stronger sandbox runtimes where the threat model requires them |
 
 Use Kind initially and EKS later, with shared Kustomize bases and environment overlays.
+
+### Istio Ambient transport
+
+The approved mesh amendment adds Istiod, Istio CNI, ztunnel, and Kubernetes Gateway API resources for selective future waypoints. Calico remains the primary CNI for interfaces, IP addressing and NetworkPolicy enforcement. Istio CNI chains after Calico and configures traffic interception in enrolled Pod network namespaces. A ztunnel on each node proxies Layer 4 traffic and uses HBONE, an HTTP CONNECT tunnel over mutual TLS, between mesh data-plane endpoints. Istiod distributes discovery and policy configuration and issues short-lived certificates for SPIFFE workload identities derived from Kubernetes ServiceAccounts. No application sidecars are needed.
+
+Istio CNI and ztunnel are trusted node infrastructure. Their host filesystem and network namespace access are confined to the Istio infrastructure namespace. A compromised node proxy could observe or alter traffic handled on that node and misuse identities delegated to it. Compromise of Istiod or its signing material can affect the mesh trust domain. Applications and workers receive no Istio infrastructure credentials or exception to restricted Pod Security.
+
+Selective waypoints will enforce approved Layer 7 paths, including future restrictions on OPA decision and management APIs. Strict mTLS, workload authorization policies, waypoint enforcement and authenticated application integration are separate rollout steps. Mesh mTLS terminates at data-plane endpoints. It does not provide an application with a verified peer identity or make caller-supplied identity headers trustworthy. TokenReview bootstrap, the Workload Identity Issuer, assignment credentials, scoped JWTs and independent centralized OPA checks still apply at their established boundaries. No application communication paths or ownership change. See the [Kind Ambient installation and verification guide](infrastructure/istio/README.md).
 
 ### Local LLM development
 

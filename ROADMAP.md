@@ -35,6 +35,16 @@ Follow this order and use [ARCHITECTURE.md](ARCHITECTURE.md) for component requi
 
 Module 4 introduces the Workload Identity Issuer, workload authentication, scoped JWT issuance and validation, OPA integration, and API, A2A, operation, and credential issuance authorization. Basic audit logging begins in Module 4 for workload identity and authorization events. Module 14 expands auditing and monitoring.
 
+### Module 4.6 · Authenticated transport and policy enforcement
+
+- **4.6.1** Install and verify Istio Ambient on Kind with Calico.
+- **4.6.2** Establish workload identity and strict mTLS.
+- **4.6.3** Apply Istio authorization policies and waypoint enforcement.
+- **4.6.4** Integrate OPA securely and protect its management API.
+- **4.6.5** Integrate credential issuance.
+- **4.6.6** Integrate receiving-service policy enforcement.
+- **4.7** Run end-to-end workload security tests.
+
 Module 5 establishes the two logical queue contracts and approved execution records. Module 6 adds independent execution verification, restricted Job management, deadlines, cancellation, cleanup, and reconciliation. Module 7 establishes the Finding Processing artifact endpoints, GridFS snapshot storage, and scan- and job-scoped artifact access before Modules 8 and 10 use them.
 
 Module 10 introduces Semgrep and its structured output contract. Module 11 completes validated scanner result intake, the results queue producer and consumer, normalization, risk scoring, and persistence. Keep end-to-end scanner results disabled until that path is available.

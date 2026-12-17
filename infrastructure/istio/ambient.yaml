@@ -1,0 +1,54 @@
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+spec:
+  profile: ambient
+  hub: docker.io/istio
+  tag: '1.32.2'
+  meshConfig:
+    discoverySelectors:
+      - matchLabels:
+          kubernetes.io/metadata.name: istio-system
+      - matchLabels:
+          istio.io/dataplane-mode: ambient
+  values:
+    pilot:
+      autoscaleEnabled: false
+    cni:
+      cniBinDir: /opt/cni/bin
+      cniConfDir: /etc/cni/net.d
+      cniConfFileName: 10-calico.conflist
+      chained: true
+    ztunnel:
+      resources:
+        requests:
+          cpu: 200m
+          memory: 512Mi
+        limits:
+          cpu: '1'
+          memory: 768Mi
+  components:
+    pilot:
+      k8s:
+        replicaCount: 1
+        resources:
+          requests:
+            cpu: 500m
+            memory: 2048Mi
+          limits:
+            cpu: '1'
+            memory: 3Gi
+        overlays:
+          - kind: MutatingWebhookConfiguration
+            name: istio-sidecar-injector
+            patches:
+              - path: webhooks
+                value: []
+    cni:
+      k8s:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 100Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi

@@ -29,9 +29,19 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 4.3 | Complete | Trusted scan assignment persistence, revocation and assignment-aware operation credentials |
 | 4.4 | Complete | Tool Gateway RS256 verification, trusted JWKS cache, strict request scope checks and unmounted middleware |
 | 4.5 | Complete | Centralized Rego policies, verified isolated ARM64 Kind OPA deployment, and HTTP management restrictions |
+| 4.6.1 | Complete | Istio Ambient installed on local Kind with verified Calico coexistence and disposable traffic tests |
 | Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1–3 and Modules 4.1–4.5 are complete. The remaining workload identity and authorization work in Module 4 is pending.
+Modules 1–3 and Modules 4.1–4.6.1 are complete. Module 4.6.2 is next.
+
+## Istio Ambient on Kind
+
+- Amended Architecture v1.0 for Istiod, Istio CNI, ztunnel, Gateway API and future selective waypoints. Installed Istio 1.32.2 on the existing ARM64 `kind-security-lab` Kubernetes 1.37.0 cluster after checking the official advisory affecting the proposed 1.32.1. Verified the official ARM64 CLI checksum and ARM64 image manifests. Each infrastructure component is ready at 1/1. No Gateway API CRDs were required or installed. Istio 1.32 is tested against Gateway API v1.6.1 for future waypoints.
+- Calico 3.33.1 stayed healthy in iptables mode. The node conflist matched the pre-install version after removing the appended `istio-cni` entry from the comparison. The installer warning about connect-time load balancing applies to the inactive eBPF dataplane. The `istio-system` Pod Security exception and ingress policies are scoped to the mesh infrastructure. Existing admission policies, application reviewers, workload security settings and Vio NetworkPolicies were preserved.
+- The restricted three-Pod test verified DNS, Service IP and Pod IP connectivity before enrollment, over HBONE after enrollment, and after unenrollment. The denied client and both OPA address paths timed out throughout. A fresh allowed client timed out without the test HBONE ingress rule and connected when it was restored. Verified SPIFFE certificate availability, successful inbound and outbound HBONE logs and absence of sidecars or mounted tokens. Baseline connectivity returned after redirection cleanup, and the test namespace was deleted. The single-node cluster permits same-node checks only.
+- Mesh requests total 800m CPU and 2,660 MiB memory, with limits of 2,500m CPU and 4,096 MiB. A kubelet sample measured about 2.06m CPU and 70.9 MiB working set. Metrics API and concurrent Ollama capacity were unverified. No ongoing scheduling errors, restarts or OOMs were observed.
+- Istio precheck, rendering, install and uninstall dry runs, rollout checks and cluster analysis passed. Workspace verification and all 108 native OPA tests passed. The dependency audit reported eight low and five moderate entries, with zero high or critical. The rollback dry run preserved CRDs. See the [Ambient guide](infrastructure/istio/README.md).
+- Vio namespaces remain unenrolled. Strict mTLS, mesh authorization and waypoints, OPA transport and management API integration, and credential issuance and receiver enforcement are pending. The local Git-ignored handbook was updated through Module 4.6.1.
 
 ## Centralized OPA policies
 
