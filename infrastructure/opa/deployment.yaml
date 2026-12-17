@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vio-opa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vio-opa
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vio-opa
+    spec:
+      serviceAccountName: opa
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: opa
+          image: docker.io/openpolicyagent/opa:1.23.3-static@sha256:897ef5d4b6620fdefbf24cc2bcb82d1fddc66d0f89235f4ca723710b722323a2
+          args:
+            - run
+            - --server
+            - --addr=0.0.0.0:8181
+            - --authorization=basic
+            - --log-level=error
+            - /policies/common.rego
+            - /policies/credential_issuance.rego
+            - /policies/operation.rego
+            - /policies/api.rego
+            - /policies/a2a.rego
+            - /policies/http_authz.rego
+            - /policies/health.rego
+            - /policies/permissions.json
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8181
+          resources:
+            requests:
+              cpu: 50m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - name: policy
+              mountPath: /policies
+              readOnly: true
+      volumes:
+        - name: policy
+          configMap:
+            name: vio-opa-policies
+            defaultMode: 0444
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vio-opa
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: vio-opa
+  ports:
+    - name: http
+      port: 8181
+      targetPort: http

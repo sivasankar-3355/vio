@@ -1,0 +1,126 @@
+{
+  "vio_permissions": {
+    "revision": "vio-4.5.1",
+    "grants": [
+      {
+        "category": "credential_issuance",
+        "workload": "orchestrator",
+        "action": "repository-checkout",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "orchestrator",
+        "action": "sast",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "orchestrator",
+        "action": "sca",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "orchestrator",
+        "action": "secrets",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "orchestrator",
+        "action": "api-security",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "orchestrator",
+        "action": "container",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "orchestrator",
+        "action": "iac",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "orchestrator",
+        "action": "ai-security",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "operation",
+        "workload": "orchestrator",
+        "action": "repository-checkout",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "operation",
+        "workload": "orchestrator",
+        "action": "sast",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "operation",
+        "workload": "orchestrator",
+        "action": "sca",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "operation",
+        "workload": "orchestrator",
+        "action": "secrets",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "operation",
+        "workload": "orchestrator",
+        "action": "api-security",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "operation",
+        "workload": "orchestrator",
+        "action": "container",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "operation",
+        "workload": "orchestrator",
+        "action": "iac",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "operation",
+        "workload": "orchestrator",
+        "action": "ai-security",
+        "destination": "tool-gateway",
+        "audience": "vio-tool-gateway"
+      },
+      {
+        "category": "api",
+        "workload": "workload-identity-issuer",
+        "action": "POST /internal/v1/scans/:scanId/assignment/verify",
+        "destination": "api",
+        "audience": "vio-api-gateway"
+      }
+    ]
+  }
+}

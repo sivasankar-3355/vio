@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: vio-platform
+resources:
+  - isolate.yaml
+  - deployment.yaml
+configMapGenerator:
+  - name: vio-opa-policies
+    files:
+      - policies/common.rego
+      - policies/credential_issuance.rego
+      - policies/operation.rego
+      - policies/api.rego
+      - policies/a2a.rego
+      - policies/http_authz.rego
+      - policies/health.rego
+      - policies/permissions.json
+generatorOptions:
+  immutable: true

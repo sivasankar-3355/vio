@@ -28,9 +28,19 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 4.2 | Complete | Workload Identity Issuer foundation, operation-scoped RS256 signing, public JWKS and verified local key provisioning |
 | 4.3 | Complete | Trusted scan assignment persistence, revocation and assignment-aware operation credentials |
 | 4.4 | Complete | Tool Gateway RS256 verification, trusted JWKS cache, strict request scope checks and unmounted middleware |
+| 4.5 | Complete | Centralized Rego policies, verified isolated ARM64 Kind OPA deployment, and HTTP management restrictions |
 | Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1–3 and Modules 4.1–4.4 are complete. The remaining workload identity and authorization work in Module 4 is pending.
+Modules 1–3 and Modules 4.1–4.5 are complete. The remaining workload identity and authorization work in Module 4 is pending.
+
+## Centralized OPA policies
+
+- Added OPA 1.23.3 with Rego v1 and pinned the official static multi-architecture image by OCI digest. Verified the native Darwin ARM64 CLI and the Linux ARM64 image. Reviewed the committed Module 4.1–4.4 implementation, reran workspace tests, and verified the live TokenReview role and its two existing subjects.
+- Centralized exact workload, category, action, audience and destination grants. Issuance and operation checks share authoritative scope, assignment expiry and operation eligibility. API policy permits entry to the issuer's bootstrap assignment verification handler only. A2A stays denied until action and delegation contracts are established. Decisions return only an explicit allow flag and a safe reason code.
+- Server-side Kustomize validation passed. The final rollout on `kind-security-lab` passed startup and readiness with immutable ConfigMap `vio-opa-policies-g7t2b84kth`. Runtime inspection verified UID/GID 1000, read-only root and policy mount, no-new-privileges and no ServiceAccount token mount. Kubernetes authorization denied its account creation of TokenReviews, Jobs and Secrets, and reads of Secrets. Resource requests and limits matched the manifest.
+- The Kind Service is ClusterIP only, with an OPA-specific deny-all ingress and egress policy. Disposable issuer, Tool Gateway and scanner Pods could reach neither the Service IP nor the Pod IP. Through administrative loopback port-forward, health endpoints passed and decision, policy write, data write, query, metrics and detailed diagnostic requests returned HTTP 401. The first rollout exposed duplicate loads through ConfigMap symlinks and was corrected by loading explicit file paths.
+- Strict Rego validation and all 108 native cases passed, with 100% line coverage in the loaded policy and test files. Representative CLI decisions returned the expected allow and deny results. The loopback REST harness verified real decisions over test-only mutual TLS, client identity restrictions and denial of management and diagnostic APIs. Its certificates and HTTP rules were excluded from Kind.
+- Uncached workspace verification passed formatting, 12 lint and type-check targets, seven Nx test tasks, 228 standalone tests and 12 builds. npm audit reported eight low and five moderate development entries, zero high or critical, and zero production entries. No database changes or live MongoDB verification were needed. Component inventory, communication paths and architecture ownership are unchanged. Application TLS, production OPA clients, current assignment enforcement, A2A and worker credential contracts and audit integration remain pending. See the [OPA policy and deployment guide](infrastructure/opa/README.md).
 
 ## Operation JWT verification
 
