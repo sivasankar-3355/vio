@@ -2,6 +2,10 @@ import type { ScanActionId, ScanId, SnapshotReference, WorkloadIdentity } from '
 
 // The Tool Gateway is the existing receiver for worker operation requests.
 export const OPERATION_TOKEN_AUDIENCE = 'vio-tool-gateway';
+export const OPERATION_TOKEN_ISSUER = 'vio-workload-identity-issuer';
+export const OPERATION_TOKEN_ALGORITHM = 'RS256';
+export const OPERATION_TOKEN_MAX_TTL_SECONDS = 300;
+export const OPERATION_TOKEN_MIN_RSA_BITS = 2048;
 export const OPERATION_TOKEN_TYPE = 'vio-operation+jwt';
 
 export interface OperationTokenRequest {
@@ -12,7 +16,7 @@ export interface OperationTokenRequest {
 }
 
 export interface OperationTokenClaims {
-  readonly iss: 'vio-workload-identity-issuer';
+  readonly iss: typeof OPERATION_TOKEN_ISSUER;
   readonly sub: WorkloadIdentity;
   readonly actor: WorkloadIdentity;
   readonly aud: OperationTokenRequest['audience'];

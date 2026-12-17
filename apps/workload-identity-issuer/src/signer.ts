@@ -5,7 +5,7 @@ import type {
   OperationTokenClaims,
   OperationTokenRequest,
 } from '@vio/shared-types';
-import { OPERATION_TOKEN_TYPE } from '@vio/shared-types';
+import { OPERATION_TOKEN_ISSUER, OPERATION_TOKEN_TYPE } from '@vio/shared-types';
 import { SignJWT } from 'jose';
 import type { BootstrapAuthenticationResult } from './bootstrap/authenticate';
 import { operationTokenLifetime } from './config';
@@ -48,7 +48,7 @@ export function createOperationSigner(
     const exp = Math.min(iat + ttl, Math.floor(Date.parse(scope.assignmentExpiresAt) / 1000));
     if (exp <= iat) throw new Error('Operation issuance prerequisites not satisfied');
     const claims: OperationTokenClaims = {
-      iss: 'vio-workload-identity-issuer',
+      iss: OPERATION_TOKEN_ISSUER,
       sub: input.workloadId,
       actor: input.workloadId,
       aud: input.audience,

@@ -1,15 +1,16 @@
+import { OPERATION_TOKEN_ALGORITHM, OPERATION_TOKEN_MIN_RSA_BITS } from '@vio/shared-types';
 import { createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { calculateJwkThumbprint } from 'jose';
 import type { IssuerConfig } from './config';
 
-const algorithm = 'RS256';
+const algorithm = OPERATION_TOKEN_ALGORITHM;
 const maxKeyBytes = 16384;
 
 interface PublicJwk {
   readonly kty: 'RSA';
   readonly kid: string;
-  readonly alg: 'RS256';
+  readonly alg: typeof algorithm;
   readonly use: 'sig';
   readonly n: string;
   readonly e: string;
@@ -42,7 +43,11 @@ async function readPem(path: string, kind: 'PRIVATE KEY' | 'PUBLIC KEY'): Promis
 
 async function publicJwk(key: KeyObject): Promise<PublicJwk> {
   const length = key.asymmetricKeyDetails?.modulusLength ?? 0;
-  if (key.type !== 'public' || key.asymmetricKeyType !== 'rsa' || length < 2048) {
+  if (
+    key.type !== 'public' ||
+    key.asymmetricKeyType !== 'rsa' ||
+    length < OPERATION_TOKEN_MIN_RSA_BITS
+  ) {
     throw new Error('Invalid RSA verification key');
   }
 

@@ -5,25 +5,14 @@ import { SCAN_ACTION_IDS, type ExecutionAuthorization, type ExecutionId } from '
 import { mongo, Schema, type Connection } from 'mongoose';
 import { z } from 'zod';
 
-const uuid = z.uuidv4().refine((id) => id === id.toLowerCase());
+import { action, hasOperationSnapshot, snapshot, uuid } from '../operation-contracts';
 const repository = z
   .strictObject({ canonicalUrl: z.string(), owner: z.string(), repository: z.string() })
   .refine((value) => isDeepStrictEqual(parseGitHubRepositoryUrl(value.canonicalUrl), value));
-const snapshot = z.strictObject({
-  commitSha: z
-    .string()
-    .length(40)
-    .regex(/^[0-9a-f]+$/),
-  artifactId: z
-    .string()
-    .min(1)
-    .max(256)
-    .refine((value) => !/[^!-~]/.test(value)),
-});
 const authorizationInput = z.strictObject({
   scanId: uuid,
-  action: z.enum(SCAN_ACTION_IDS),
-  workerType: z.enum(SCAN_ACTION_IDS),
+  action,
+  workerType: action,
   repository,
   snapshot: snapshot.optional(),
   requestingWorkload: z
@@ -61,7 +50,7 @@ function validateStructure(input: z.infer<typeof authorizationInput>): void {
       'Action and worker type do not match',
     );
   }
-  if ((input.action === 'repository-checkout') === (input.snapshot !== undefined)) {
+  if (!hasOperationSnapshot(input.action, input.snapshot)) {
     throw new AuthorizationStoreError('INVALID_EXECUTION_SNAPSHOT', 'Invalid execution snapshot');
   }
   if (input.expiresAt <= input.authorizedAt) {

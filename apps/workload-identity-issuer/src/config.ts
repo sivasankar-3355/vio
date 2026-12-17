@@ -1,3 +1,4 @@
+import { OPERATION_TOKEN_ALGORITHM, OPERATION_TOKEN_MAX_TTL_SECONDS } from '@vio/shared-types';
 import { z } from 'zod';
 
 const filePath = z
@@ -5,7 +6,7 @@ const filePath = z
   .min(1)
   .max(1024)
   .regex(/^[^\0\r\n]+$/);
-const lifetime = z.number().int().min(1).max(300);
+const lifetime = z.number().int().min(1).max(OPERATION_TOKEN_MAX_TTL_SECONDS);
 export const operationTokenLifetime = lifetime;
 
 const environment = z.object({
@@ -18,7 +19,7 @@ const environment = z.object({
     .pipe(z.number().max(65535))
     .prefault('3001'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  JWT_ALGORITHM: z.literal('RS256').default('RS256'),
+  JWT_ALGORITHM: z.literal(OPERATION_TOKEN_ALGORITHM).default(OPERATION_TOKEN_ALGORITHM),
   JWT_TTL_SECONDS: z
     .string()
     .regex(/^[1-9][0-9]{0,2}$/)

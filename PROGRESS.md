@@ -27,9 +27,17 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 4.1 | Complete | Kubernetes ServiceAccount bootstrap, TokenReview client and verified local RBAC |
 | 4.2 | Complete | Workload Identity Issuer foundation, operation-scoped RS256 signing, public JWKS and verified local key provisioning |
 | 4.3 | Complete | Trusted scan assignment persistence, revocation and assignment-aware operation credentials |
+| 4.4 | Complete | Tool Gateway RS256 verification, trusted JWKS cache, strict request scope checks and unmounted middleware |
 | Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1–3 and Modules 4.1–4.3 are complete. The remaining workload identity and authorization work in Module 4 is pending.
+Modules 1–3 and Modules 4.1–4.4 are complete. The remaining workload identity and authorization work in Module 4 is pending.
+
+## Operation JWT verification
+
+- Added Tool Gateway middleware for single-header Bearer extraction, RS256 verification against trusted public JWKS, exact issuer and audience, bounded NumericDates, strict assignment-aware claims and immutable verified request context. Request scope matching compares the exact scan, action, canonical repository and applicable snapshot. No protected routes or remote key retrieval are active. The Gateway remains covered by standalone checks outside the Nx app graph.
+- Rechecked the live local Kind TokenReview role and both binding subjects. The issuer and bootstrap suites passed in workspace tests. All 67 new JWT tests passed, including key rotation and cache failure with controlled fetch responses and credential denial in a loopback Express fixture. Four execution and 28 consolidated database integration tests passed, including assignment persistence and concurrency. The local MongoDB container returned to its stopped state.
+- Uncached workspace verification passed formatting, 12 lint targets, 12 type-check targets, seven Nx test tasks, 228 standalone tests and 12 builds. npm audit reported eight low and five moderate development entries, zero high or critical and zero production entries. Architecture v1.0 and dependencies are unchanged.
+- Production application TLS, live JWKS trust, current assignment checks, OPA enforcement, key cache invalidation and replay protection remain pending. See the [Tool Gateway verification guide](apps/tool-gateway/README.md#operation-jwt-verification).
 
 ## Trusted scan assignment
 
@@ -227,7 +235,7 @@ The underlying advisories are [GHSA-4x64-245j-54h4](https://github.com/advisorie
 
 ## Outstanding design decisions
 
-- Application TLS provisioning, network-based assignment verification and issuance, downstream assignment enforcement, token exchange and delegation, production JWT verification, live JWKS trust and cache invalidation.
+- Application TLS provisioning, network-based assignment verification and issuance, downstream assignment enforcement, token exchange and delegation, production verification activation, live JWKS trust and cache invalidation.
 - GridFS archive and metadata formats, transfer limits, authorized retrieval contracts, retention, and cleanup.
 - Worker result and status contracts, retry and reconciliation behavior, and persistence interfaces.
 - Concrete native admission rules and restricted checkout and scanner egress mechanisms.
@@ -235,7 +243,7 @@ The underlying advisories are [GHSA-4x64-245j-54h4](https://github.com/advisorie
 
 ## Known issues and limitations
 
-- Nx discovers the Angular dashboard, Express API Gateway, Workload Identity Issuer, and nine shared libraries. Tool Gateway, Worker Dispatcher and Finding Processing have persistence source and tests outside the Nx graph. The remaining application and worker placeholders contain documentation only. The local MongoDB Compose environment is available. Cluster infrastructure and production runtime controls are planned.
+- Nx discovers the Angular dashboard, Express API Gateway, Workload Identity Issuer, and nine shared libraries. Tool Gateway, Worker Dispatcher and Finding Processing have persistence source and tests outside the Nx graph. Tool Gateway also has offline JWT middleware and key-resolution coverage. The remaining application and worker placeholders contain documentation only. The local MongoDB Compose environment is available. Cluster infrastructure and production runtime controls are planned.
 - Development advisories remain open. See the [audit baseline](#dependency-audit-baseline).
 - A future publicly exposed deployment requires access and abuse controls beyond the trusted-local design.
 
