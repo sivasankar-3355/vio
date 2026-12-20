@@ -1,0 +1,32 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: opa-waypoint-only
+  namespace: vio-platform
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vio-opa
+  action: DENY
+  rules:
+    - from:
+        - source:
+            notPrincipals: ['cluster.local/ns/vio-platform/sa/opa-waypoint']
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: opa-waypoint-backend-port
+  namespace: vio-platform
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vio-opa
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ['cluster.local/ns/vio-platform/sa/opa-waypoint']
+      to:
+        - operation:
+            ports: ['8181']

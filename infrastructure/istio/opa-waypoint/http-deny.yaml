@@ -1,0 +1,11 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: opa-waypoint-http-default-deny
+  namespace: vio-platform
+spec:
+  targetRefs:
+    - group: ''
+      kind: Service
+      name: vio-opa
+  action: ALLOW

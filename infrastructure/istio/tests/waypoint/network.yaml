@@ -1,0 +1,112 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-waypoint-to-istiod
+  namespace: istio-system
+spec:
+  podSelector:
+    matchLabels:
+      app: istiod
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: vio-ambient-test
+          podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: test-waypoint
+      ports:
+        - port: 15012
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-clients-to-waypoint
+  namespace: vio-ambient-test
+spec:
+  podSelector:
+    matchExpressions:
+      - key: probe
+        operator: In
+        values: [allowed, alternate]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: test-waypoint
+      ports:
+        - port: 15008
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-waypoint
+  namespace: vio-ambient-test
+spec:
+  podSelector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: test-waypoint
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: probe
+                operator: In
+                values: [allowed, alternate]
+      ports:
+        - port: 15008
+          protocol: TCP
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              probe: destination
+      ports:
+        - port: 15008
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+          podSelector:
+            matchLabels:
+              app: istiod
+      ports:
+        - port: 15012
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-waypoint-to-backend
+  namespace: vio-ambient-test
+spec:
+  podSelector:
+    matchLabels:
+      probe: destination
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: test-waypoint
+      ports:
+        - port: 15008
+          protocol: TCP

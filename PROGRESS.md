@@ -31,9 +31,19 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 4.5 | Complete | Centralized Rego policies, verified isolated ARM64 Kind OPA deployment, and HTTP management restrictions |
 | 4.6.1 | Complete | Istio Ambient installed on local Kind with verified Calico coexistence and disposable traffic tests |
 | 4.6.2 | Complete | Verified workload certificate identity and STRICT mTLS on isolated Kind workloads. Vio namespace policies staged |
+| 4.6.3 | Complete | Verified isolated Layer 4 and waypoint HTTP policy, including direct and alternate address denial. OPA waypoint staged |
 | Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1–3 and Modules 4.1–4.6.2 are complete. Module 4.6.3 is next.
+Modules 1–3 and Modules 4.1–4.6.3 are complete. Module 4.6.4 is next.
+
+## Istio Ambient authorization and waypoint enforcement
+
+- Reverified Istio 1.32.2 and Calico 3.33.1 on the existing single-node ARM64 Kind cluster. Re-established STRICT and verified the current fixture's workload certificate identities in trust domain `cluster.local`. Installed the official checksum-verified Gateway API v1.6.1 Standard bundle after confirming that no prior Gateway API CRDs existed. Istio accepted the waypoint GatewayClass.
+- Both enrolled fixture identities passed the STRICT baseline, failed namespace default-deny, and only the named ServiceAccount passed the subsequent Layer 4 allow. Forged identity headers had no effect. Plaintext, the Calico-denied client, and access to isolated OPA remained blocked in their respective tests.
+- The test waypoint reached Programmed and Ready under restricted Pod Security. Authorized POST evaluation passed, whereas the wrong identity, method, forbidden paths and unmatched paths returned HTTP 403. Duplicate and encoded separators were denied. A normalized unreserved character and dot segment, plus the allowed path with a query, reached the test backend. Destination ztunnel explicitly rejected Pod IP, alternate ClusterIP and headless DNS paths for mesh and non-mesh probes, while the kubelet HTTP readiness check still passed.
+- Waypoint requests and limits were 100m/500m CPU and 128/256 MiB memory. The kubelet sample was 2.09m CPU and 34.3 MiB working set. Removed the fixture and its temporary Istiod ingress policy after verifying redirection cleanup and baseline reachability. The Gateway API prerequisite remains installed. Calico remained healthy, production Vio configuration snapshots matched, and Istio analysis found no issues.
+- Server-side dry-run passed for the standalone OPA waypoint, Service-only enrollment patch and destination policies. No production namespaces were enrolled or authorized. The live OPA isolation remains intact. The [communication matrix, fixture and rollback guide](infrastructure/istio/WAYPOINT-AUTHORIZATION.md) records the tests and unresolved contracts. Production management protections and OPA communication remain deferred to Module 4.6.4.
+- Workspace verification passed with cached Nx targets and 228 standalone tests rerun. The audit reported eight low and five moderate advisories, with zero high or critical.
 
 ## Istio Ambient workload identity and STRICT mTLS
 

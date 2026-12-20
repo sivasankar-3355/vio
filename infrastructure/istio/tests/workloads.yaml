@@ -137,6 +137,11 @@ spec:
         - /bin/sh
         - -ec
         - mkdir -p /tmp/www && printf ambient-test > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www
+      readinessProbe:
+        httpGet:
+          path: /
+          port: 8080
+        periodSeconds: 3
       resources:
         requests:
           cpu: 5m

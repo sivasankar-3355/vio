@@ -1,0 +1,4 @@
+# Optional activation patch for the existing Service, outside the staged Kustomization.
+metadata:
+  labels:
+    istio.io/use-waypoint: opa-waypoint

@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: destination
+  namespace: vio-ambient-test
+  labels:
+    istio.io/use-waypoint: test-waypoint
+spec:
+  selector:
+    probe: destination
+  ports:
+    - name: http-test
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alternate-destination
+  namespace: vio-ambient-test
+spec:
+  selector:
+    probe: destination
+  ports:
+    - name: http-test
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: headless-destination
+  namespace: vio-ambient-test
+spec:
+  clusterIP: None
+  selector:
+    probe: destination
+  ports:
+    - name: http-test
+      port: 8080
+      targetPort: 8080
