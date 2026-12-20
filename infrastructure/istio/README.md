@@ -1,6 +1,6 @@
 # Istio Ambient on local Kind
 
-Module 4.6.1 installs only the Ambient infrastructure. The target is the existing `kind-security-lab` context backed by the `security-lab` Kind cluster in Docker Desktop. The install uses the official Istio 1.32.2 distroless images. Istio 1.32 supports Kubernetes 1.33–1.37. The proposed 1.32.1 is affected by the December 17 advisory covering, among other issues, Istiod availability and Ambient policy enforcement. [Supported versions](https://istio.io/latest/docs/releases/supported-releases/) · [Security advisory](https://istio.io/latest/news/security/istio-security-2026-011/) · [Official release](https://github.com/istio/istio/releases/tag/1.32.2)
+Module 4.6.1 installs only the Ambient infrastructure. See [workload identity and strict mTLS](STRICT-MTLS.md) for the Module 4.6.2 tests and staged Vio policies. The target is the existing `kind-security-lab` context backed by the `security-lab` Kind cluster in Docker Desktop. The install uses the official Istio 1.32.2 distroless images. Istio 1.32 supports Kubernetes 1.33–1.37. The proposed 1.32.1 is affected by the December 17 advisory covering, among other issues, Istiod availability and Ambient policy enforcement. [Supported versions](https://istio.io/latest/docs/releases/supported-releases/) · [Security advisory](https://istio.io/latest/news/security/istio-security-2026-011/) · [Official release](https://github.com/istio/istio/releases/tag/1.32.2)
 
 ## Cluster and compatibility
 

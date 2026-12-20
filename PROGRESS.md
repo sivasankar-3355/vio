@@ -30,9 +30,19 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 4.4 | Complete | Tool Gateway RS256 verification, trusted JWKS cache, strict request scope checks and unmounted middleware |
 | 4.5 | Complete | Centralized Rego policies, verified isolated ARM64 Kind OPA deployment, and HTTP management restrictions |
 | 4.6.1 | Complete | Istio Ambient installed on local Kind with verified Calico coexistence and disposable traffic tests |
+| 4.6.2 | Complete | Verified workload certificate identity and STRICT mTLS on isolated Kind workloads. Vio namespace policies staged |
 | Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1–3 and Modules 4.1–4.6.1 are complete. Module 4.6.2 is next.
+Modules 1–3 and Modules 4.1–4.6.2 are complete. Module 4.6.3 is next.
+
+## Istio Ambient workload identity and STRICT mTLS
+
+- Restored local Kind availability by starting Docker Desktop. Verified Kubernetes 1.37.0, Istio 1.32.2, Calico 3.33.1, and readiness of Istiod, Istio CNI and ztunnel on the existing ARM64 node. The configured trust domain is `cluster.local`.
+- Verified three SPIFFE leaf identities for the test ServiceAccounts, including two Pods sharing one identity. Public certificate chains validated against the distributed Istio root for both client and server use. The observed lifetime was 24 hours plus two minutes of backdating. Automatic renewal follows installed defaults and was not observed.
+- The same HTTP probes over Service DNS, ClusterIP and Pod IP passed for mesh clients in both modes and for the plaintext client in PERMISSIVE only. ztunnel logged successful HBONE sessions with authenticated identities and explicit STRICT rejections for plaintext. Calico-denied clients and isolated OPA remained unreachable. Verified absence of sidecars and token mounts, restored the baseline after unenrollment, and confirmed deletion of the fixture.
+- Server-side dry-run passed for standalone STRICT policies in `vio-app` and `vio-platform`. Both namespaces remain unenrolled and the policies are inactive. Vio namespace, NetworkPolicy and Deployment settings matched their pre-test snapshots. Istio analysis found no validation issues. A post-test kubelet sample totaled 9.83m CPU and 235.8 MiB working set for the three Istio Pods.
+- Workspace verification passed formatting, lint, type checking, seven Nx test targets, 228 standalone tests and 12 builds. The dependency audit reported eight low and five moderate advisories, with zero high or critical.
+- The [strict mTLS guide](infrastructure/istio/STRICT-MTLS.md) contains the reproduction and rollback procedure. Same-node verification used proxy telemetry without packet capture. Waypoints, workload authorization and production OPA or credential flows remain pending.
 
 ## Istio Ambient on Kind
 
