@@ -1,0 +1,48 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: opa-waypoint-http-decisions
+  namespace: vio-platform
+spec:
+  targetRefs:
+    - group: ''
+      kind: Service
+      name: vio-opa
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ['cluster.local/ns/vio-platform/sa/workload-identity-issuer']
+      to:
+        - operation:
+            hosts:
+              [
+                vio-opa.vio-platform.svc.cluster.local,
+                'vio-opa.vio-platform.svc.cluster.local:8181',
+              ]
+            methods: [POST]
+            paths: [/v1/data/vio/credential_issuance/decision]
+    - from:
+        - source:
+            principals: ['cluster.local/ns/vio-platform/sa/tool-gateway']
+      to:
+        - operation:
+            hosts:
+              [
+                vio-opa.vio-platform.svc.cluster.local,
+                'vio-opa.vio-platform.svc.cluster.local:8181',
+              ]
+            methods: [POST]
+            paths: [/v1/data/vio/operation/decision, /v1/data/vio/a2a/decision]
+    - from:
+        - source:
+            principals: ['cluster.local/ns/vio-app/sa/api-gateway']
+      to:
+        - operation:
+            hosts:
+              [
+                vio-opa.vio-platform.svc.cluster.local,
+                'vio-opa.vio-platform.svc.cluster.local:8181',
+              ]
+            methods: [POST]
+            paths: [/v1/data/vio/api/decision]

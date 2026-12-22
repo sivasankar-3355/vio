@@ -32,9 +32,18 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 4.6.1 | Complete | Istio Ambient installed on local Kind with verified Calico coexistence and disposable traffic tests |
 | 4.6.2 | Complete | Verified workload certificate identity and STRICT mTLS on isolated Kind workloads. Vio namespace policies staged |
 | 4.6.3 | Complete | Verified isolated Layer 4 and waypoint HTTP policy, including direct and alternate address denial. OPA waypoint staged |
+| 4.6.4 | Complete | Verified the OPA decision-only waypoint and backend transport restrictions on Kind, with a fail-closed issuer client ready for integration |
 | Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1–3 and Modules 4.1–4.6.3 are complete. Module 4.6.4 is next.
+Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 is next.
+
+## Secure OPA integration
+
+- Reverified the existing single-node ARM64 `kind-security-lab`, Kubernetes 1.37.0, Istio 1.32.2, Gateway API 1.6.1 Standard, Calico 3.33.1 and OPA 1.23.3. Applied STRICT in the enrolled Vio application and platform namespaces, and programmed one selective waypoint for the OPA ClusterIP Service. The workers and data paths remain unenrolled. Existing Pod Security settings and workload ServiceAccount privileges remain unchanged.
+- Verified three named ServiceAccounts can reach only their approved POST routes. The live OPA returned allows for valid issuance, operation and API fixtures, and explicit Rego denies for A2A, mismatched scan and malformed input. Wrong identities, methods and authority, management and mutation requests were rejected at the waypoint. OPA independently rejected diagnostic query parameters. The permitted encoded unreserved character normalized to the same route. The encoded separator and double slash were rejected.
+- Verified that plaintext, Calico-isolated clients, direct Pod IP, alternate ClusterIP and port, and headless DNS could not reach OPA. With a temporary HBONE exception scoped to one disposable probe, ztunnel independently logged the backend waypoint-only denial. All fixtures and their exceptions were removed. Both OPA and the waypoint remained ready. The waypoint requests 100m CPU and 128 MiB, with limits of 500m and 256 MiB.
+- Added the issuer's unmounted fixed-path client. It validates the result and optional decision UUID, caps the body at 4 KiB, uses a three-second deadline, and denies missing context, transport failure, timeout and malformed results. The issuer sends only projected trusted policy facts. No credentials were issued or Jobs launched. Live assignment and PEP wiring, additional service client composition, audit binding and A2A delegation remain pending.
+- Server dry-run, native Rego validation and tests (113/113, 100% reported line coverage), isolated TLS REST tests, and actual Kind requests passed. Workspace lint, types, build and tests passed, including 13 new issuer tests and 228 standalone tests. The npm high/critical gate passed with eight low and five moderate advisories. [Caller matrix, checks and rollback](infrastructure/istio/opa-mesh/README.md)
 
 ## Istio Ambient authorization and waypoint enforcement
 

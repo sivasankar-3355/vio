@@ -78,6 +78,7 @@ export function prepareCredentialIssuance(
     workloadId: identity.workloadId,
     assignmentStatus: 'ACTIVE' as const,
     assignment: verified.data,
+    scanId: operation.data.scanId,
     audience: operation.data.audience,
     action: operation.data.action,
   };

@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../opa
+  - ../opa-waypoint
+  - ../strict
+  - http-decisions.yaml
+  - network.yaml
+patches:
+  - target:
+      kind: Service
+      name: vio-opa
+    patch: |-
+      - op: add
+        path: /metadata/labels/istio.io~1use-waypoint
+        value: opa-waypoint
+  - target:
+      kind: Deployment
+      name: vio-opa
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: /policies/mesh_http_authz.rego

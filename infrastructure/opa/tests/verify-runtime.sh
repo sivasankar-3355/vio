@@ -50,7 +50,7 @@ REGO
 "$opa_bin" run --server --addr="127.0.0.1:$port" --authentication=tls --authorization=basic \
   --tls-cert-file="$scratch/server.pem" --tls-private-key-file="$scratch/server.key" \
   --tls-ca-cert-file="$scratch/ca.pem" --log-level=error \
-  policies "$scratch/test-http.rego" >"$scratch/opa.log" 2>&1 &
+  --ignore=mesh_http_authz.rego policies "$scratch/test-http.rego" >"$scratch/opa.log" 2>&1 &
 server_pid=$!
 base="https://127.0.0.1:$port"
 client() {

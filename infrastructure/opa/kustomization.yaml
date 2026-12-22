@@ -13,6 +13,7 @@ configMapGenerator:
       - policies/api.rego
       - policies/a2a.rego
       - policies/http_authz.rego
+      - policies/mesh_http_authz.rego
       - policies/health.rego
       - policies/permissions.json
 generatorOptions:

@@ -30,7 +30,7 @@ test_runtime_management_denied[name] if {
 		"data_patch": {"method": "PATCH", "path": ["v1", "data"], "params": {}},
 		"arbitrary_query": {"method": "POST", "path": ["v1", "query"], "params": {}},
 		"enumerate": {"method": "GET", "path": ["v1", "data"], "params": {}},
-		"decision": {"method": "POST", "path": ["v1", "data", "vio", "api", "decision"], "params": {}},
+		"decision_diagnostics": {"method": "POST", "path": ["v1", "data", "vio", "api", "decision"], "params": {"explain": ["full"]}},
 		"diagnostics": {"method": "GET", "path": ["health", "ready"], "params": {"explain": ["full"]}},
 		"unknown": {},
 	}
