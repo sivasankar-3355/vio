@@ -1,0 +1,18 @@
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata:
+  name: vio-api-assignment-issuer
+  namespace: vio-app
+spec:
+  selector: app.kubernetes.io/name == "api-gateway" && vio.dev/private-assignment == "enabled"
+  types: [Ingress]
+  ingress:
+    - action: Allow
+      protocol: TCP
+      source:
+        namespaceSelector: kubernetes.io/metadata.name == "vio-platform"
+        selector: app.kubernetes.io/name == "workload-identity-issuer"
+        serviceAccounts:
+          names: [workload-identity-issuer]
+      destination:
+        ports: [15008]

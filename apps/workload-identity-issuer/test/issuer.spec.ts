@@ -480,3 +480,94 @@ describe('issuer HTTP boundary', () => {
     }
   });
 });
+
+describe('Scoped credential issuance composition', () => {
+  it('composes verified scope and policy and releases a narrow JWT after audit acknowledgement', async () => {
+    const { createOperationIssuance } = await import('../src/issue-operation');
+    const issuer = await createIssuerFoundation(config());
+    const assignment = {
+      ...scope,
+      assignmentExpiresAt: new Date(Date.now() + 15_000).toISOString(),
+    };
+    const bootstrapToken = 'synthetic.bootstrap.credential';
+    const authenticateBootstrap = vi.fn(async () => identity);
+    const verify = vi.fn(async () => ({ outcome: 'verified', assignment }) as const);
+    const decisionId = randomUUID();
+    const evaluate = vi.fn(
+      async () =>
+        ({
+          ...authorized(request, assignment).decision,
+          allow: true,
+          reasonCode: 'ALLOWED',
+          requestId: randomUUID(),
+          decisionId,
+        }) as const,
+    );
+    const recordEvent = vi.fn(async () => undefined);
+    const issue = createOperationIssuance({
+      ...issuer,
+      authenticateBootstrap,
+      verify,
+      evaluate,
+      recordEvent,
+    });
+    const result = await issue(bootstrapToken, request);
+    expect(result.outcome).toBe('issued');
+    if (result.outcome !== 'issued') throw new Error('Expected scoped credential');
+    const { payload } = await jwtVerify(result.token, verifier(issuer), expected);
+    expect(payload).toMatchObject({
+      aud: OPERATION_TOKEN_AUDIENCE,
+      actor: 'orchestrator',
+      reg: {
+        runId: scope.scanId,
+        assignmentId: scope.assignmentId,
+        actions: ['sast'],
+        targets: [{ repositoryUrl: scope.repository.canonicalUrl }],
+      },
+    });
+    expect(payload.exp).toBe(Math.floor(Date.parse(assignment.assignmentExpiresAt) / 1000));
+    const serialized = JSON.stringify(recordEvent.mock.calls);
+    for (const secret of [result.token, request.assignmentCredential, bootstrapToken]) {
+      expect(serialized).not.toContain(secret);
+      expect(JSON.stringify(payload)).not.toContain(secret);
+    }
+    expect(recordEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        decision: 'ALLOW',
+        actor: 'orchestrator',
+        scanId: scope.scanId,
+        decisionId,
+      }),
+    );
+    recordEvent.mockRejectedValueOnce(new Error('Audit unavailable'));
+    expect(await issue(bootstrapToken, request)).toMatchObject({ outcome: 'unavailable' });
+  });
+
+  it('fails closed for missing audit, mismatched assignment, failed bootstrap and unavailable policy', async () => {
+    const { createOperationIssuance } = await import('../src/issue-operation');
+    const issuer = await createIssuerFoundation(config());
+    const authenticateBootstrap = vi
+      .fn<typeof issuer.authenticateBootstrap>()
+      .mockResolvedValue(identity);
+    const signAuthorizedOperation = vi.fn(issuer.signAuthorizedOperation);
+    const verify = vi.fn(async () => ({ outcome: 'verified', assignment: scope }) as const);
+    const evaluate = vi.fn(
+      async () => ({ allow: false, reasonCode: 'UNAVAILABLE', requestId: randomUUID() }) as const,
+    );
+    const dependencies = { authenticateBootstrap, signAuthorizedOperation, verify, evaluate };
+    expect(await createOperationIssuance(dependencies)('synthetic.token.value', request)).toEqual({
+      outcome: 'unavailable',
+    });
+    expect(authenticateBootstrap).not.toHaveBeenCalled();
+    const recordEvent = vi.fn(async () => undefined);
+    const issue = createOperationIssuance({ ...dependencies, recordEvent });
+    authenticateBootstrap.mockResolvedValueOnce({ outcome: 'rejected' });
+    expect(await issue(undefined, request)).toMatchObject({ outcome: 'denied' });
+    expect(verify).not.toHaveBeenCalled();
+    expect(await issue(undefined, request)).toMatchObject({ outcome: 'unavailable' });
+    expect(signAuthorizedOperation).not.toHaveBeenCalled();
+    expect(recordEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ decision: 'DENY', reasonCode: 'POLICY_UNAVAILABLE' }),
+    );
+  });
+});

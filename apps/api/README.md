@@ -253,7 +253,7 @@ The Gateway's internal scope read projects only the validated scan ID, canonical
 
 The proposed `/internal/v1` namespace is reserved for authenticated workload traffic. Its endpoints are unmounted, and public scan and findings routes keep their existing behavior. Mounting protected routes requires receiver authentication, authenticated TLS, audience checks and operation policy enforcement. The prepared assignment verification service remains transport-independent. Snapshot binding also requires independently verified checkout and artifact evidence in Module 7. See the [internal API contracts and authorization matrix](../../docs/internal-api-contracts.md).
 
-The [Kubernetes workload identity bootstrap](../../docs/workload-identity-bootstrap.md) verifies audience-restricted ServiceAccount authentication. Module 4.2 locates the reusable TokenReview code in the issuer. The Kind probe verifies the Gateway identity with that code, and any future Gateway composition must preserve Nx service boundaries. Gateway bootstrap routes remain unmounted. The existing local public routes retain their access model.
+The [Kubernetes workload identity bootstrap](../../docs/workload-identity-bootstrap.md) verifies audience-restricted ServiceAccount authentication. Module 4.2 locates the reusable TokenReview code in the issuer. The Kind probe verifies the Gateway identity with that code, and any future Gateway composition must preserve Nx service boundaries. Module 4.6.5 adds the [isolated assignment verification listener](../../infrastructure/istio/assignment-mesh/README.md). The existing local public routes retain their access model.
 
 ### Versioned API conventions
 

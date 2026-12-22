@@ -1,0 +1,37 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: vio-api-assignment-issuer
+  namespace: vio-app
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api-gateway
+      vio.dev/private-assignment: enabled
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: [cluster.local/ns/vio-platform/sa/workload-identity-issuer]
+      to:
+        - operation:
+            ports: ['3002']
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: vio-api-assignment-deny-other-callers
+  namespace: vio-app
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api-gateway
+      vio.dev/private-assignment: enabled
+  action: DENY
+  rules:
+    - from:
+        - source:
+            notPrincipals: [cluster.local/ns/vio-platform/sa/workload-identity-issuer]
+      to:
+        - operation:
+            ports: ['3002']

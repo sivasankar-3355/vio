@@ -21,6 +21,10 @@ const environmentSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.enum(['127.0.0.1', '::1']).default('127.0.0.1'),
   PORT: positiveInteger(65_535).prefault('3000'),
+  VIO_ASSIGNMENT_POD_IP: z
+    .ipv4()
+    .refine((value) => value !== '0.0.0.0' && !value.startsWith('127.'))
+    .optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   CORS_ALLOWED_ORIGINS: z
     .string()
