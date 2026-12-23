@@ -14,6 +14,8 @@ import {
 } from 'jose';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { checkOperationScope, createWorkloadAuthentication } from '../src/auth/middleware';
+import type { evaluateOperation, readOperationAuthority } from '../src/auth/operation-authority';
+import { createOperationReceiver } from '../src/auth/operation-receiver';
 import { createOperationTokenVerifier, extractBearerToken } from '../src/auth/operation-token';
 import {
   createLocalVerificationKeys,
@@ -489,5 +491,121 @@ describe('Express authentication boundary', () => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
     }
+  });
+});
+
+describe('operation receiver with independent live authority', () => {
+  const current = {
+    scanId,
+    assignmentId,
+    workloadId: 'orchestrator',
+    status: 'RUNNING',
+    repository: {
+      canonicalUrl: target.repositoryUrl,
+      owner: 'vio-fixture',
+      repository: 'checkout',
+    },
+    snapshot: scannerTarget.snapshot,
+    allowedActions: ['sast'],
+  };
+
+  async function receive(
+    credential: string,
+    read: typeof readOperationAuthority,
+    evaluate: typeof evaluateOperation,
+    body: unknown = { ...operation, idempotencyKey: 'fixture-retry' },
+    record = vi.fn<Parameters<typeof createOperationReceiver>[1]>().mockResolvedValue(undefined),
+  ) {
+    const handler = createOperationReceiver(verify, record, read, evaluate);
+    const app = express();
+    app.post('/', handler.authenticate, express.json({ limit: '1kb' }), handler.authorize);
+    const server = app.listen(0, '127.0.0.1');
+    try {
+      await new Promise<void>((resolve) => server.once('listening', resolve));
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${port}/`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(JSON.stringify(record.mock.calls)).not.toContain(credential);
+      return response.status;
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }
+
+  const response = (patch: Record<string, unknown> = {}) => ({
+    outcome: 'current' as const,
+    data: {
+      ...current,
+      assignmentExpiresAt: new Date(Date.now() + 120_000).toISOString(),
+      ...patch,
+    },
+  });
+
+  it('rechecks the same JWT and request on every retry, and denies after revocation', async () => {
+    const credential = await sign();
+    const read = vi
+      .fn<typeof readOperationAuthority>()
+      .mockResolvedValueOnce(response())
+      .mockResolvedValueOnce(response())
+      .mockResolvedValue({ outcome: 'denied' });
+    const evaluate = vi.fn<typeof evaluateOperation>().mockResolvedValue('allowed');
+    expect(await receive(credential, read, evaluate)).toBe(501);
+    expect(await receive(credential, read, evaluate)).toBe(501);
+    expect(await receive(credential, read, evaluate)).toBe(403);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(evaluate).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      'repository changed',
+      {
+        repository: {
+          canonicalUrl: 'https://github.com/example/changed',
+          owner: 'example',
+          repository: 'changed',
+        },
+      },
+      403,
+    ],
+    ['scope narrowed', { allowedActions: ['sca'] }, 403],
+    ['assignment replaced', { assignmentId: randomUUID() }, 403],
+    ['different scan', { scanId: randomUUID() }, 403],
+    ['assignment expired', { assignmentExpiresAt: new Date(Date.now() - 2000).toISOString() }, 403],
+    [
+      'snapshot changed',
+      { snapshot: { ...scannerTarget.snapshot, artifactId: randomUUID() } },
+      403,
+    ],
+    ['malformed trust response', { credentialHash: 'synthetic' }, 503],
+  ] as const)('rejects %s before OPA', async (_description, patch, status) => {
+    const evaluate = vi.fn<typeof evaluateOperation>();
+    expect(await receive(await sign(), async () => response(patch), evaluate)).toBe(status);
+    expect(evaluate).not.toHaveBeenCalled();
+  });
+
+  it('denies scope mismatch, authority outage, OPA outage, and failed audit acknowledgement', async () => {
+    const credential = await sign();
+    const read = vi.fn<typeof readOperationAuthority>().mockResolvedValue(response());
+    const evaluate = vi.fn<typeof evaluateOperation>().mockResolvedValue('unavailable');
+    expect(
+      await receive(credential, read, evaluate, {
+        ...operation,
+        action: 'sca',
+        idempotencyKey: 'fixture-retry',
+      }),
+    ).toBe(403);
+    expect(read).not.toHaveBeenCalled();
+    expect(await receive(credential, async () => ({ outcome: 'unavailable' }), evaluate)).toBe(503);
+    expect(await receive(credential, read, evaluate)).toBe(503);
+    evaluate.mockResolvedValue('allowed');
+    const audit = vi
+      .fn<Parameters<typeof createOperationReceiver>[1]>()
+      .mockRejectedValue(new Error('Audit unavailable'));
+    expect(await receive(credential, read, evaluate, undefined, audit)).toBe(503);
   });
 });

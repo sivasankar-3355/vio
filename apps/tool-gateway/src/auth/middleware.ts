@@ -30,6 +30,7 @@ function deny(response: Response, status: number, code: string, message: string)
 
 export function createWorkloadAuthentication(
   verify: ReturnType<typeof createOperationTokenVerifier>,
+  onAuthenticationFailure?: (unavailable: boolean) => Promise<void>,
 ) {
   const contexts = new WeakMap<Request, AuthenticatedWorkload>();
   const authenticate: RequestHandler = async (request, response, next) => {
@@ -38,7 +39,15 @@ export function createWorkloadAuthentication(
     if (result?.outcome === 'authenticated') {
       contexts.set(request, result.context);
       next();
-    } else if (result?.outcome === 'unavailable') {
+      return;
+    }
+    let unavailable = result?.outcome === 'unavailable';
+    try {
+      await onAuthenticationFailure?.(unavailable);
+    } catch {
+      unavailable = true;
+    }
+    if (unavailable) {
       deny(response, 503, 'AUTHENTICATION_UNAVAILABLE', 'Authentication unavailable');
     } else {
       deny(response, 401, 'AUTHENTICATION_REQUIRED', 'Valid workload credentials required');

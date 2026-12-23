@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: vio-issuer-bootstrap-review
+  namespace: vio-platform
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: workload-identity-issuer
+    vio.dev/bootstrap-review: enabled
+  ports:
+    - name: http
+      port: 3004
+      targetPort: 3004
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: vio-issuer-bootstrap-review-allow
+  namespace: vio-platform
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: workload-identity-issuer
+      vio.dev/bootstrap-review: enabled
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: [cluster.local/ns/vio-app/sa/orchestrator-agent]
+      to:
+        - operation:
+            ports: ['3004']
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: vio-issuer-bootstrap-review-deny-other-callers
+  namespace: vio-platform
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: workload-identity-issuer
+      vio.dev/bootstrap-review: enabled
+  action: DENY
+  rules:
+    - from:
+        - source:
+            notPrincipals: [cluster.local/ns/vio-app/sa/orchestrator-agent]
+      to:
+        - operation:
+            ports: ['3004']
+---
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata:
+  name: vio-issuer-bootstrap-review-caller
+  namespace: vio-platform
+spec:
+  selector: app.kubernetes.io/name == "workload-identity-issuer" && vio.dev/bootstrap-review == "enabled"
+  types: [Ingress]
+  ingress:
+    - action: Allow
+      protocol: TCP
+      source:
+        namespaceSelector: kubernetes.io/metadata.name == "vio-app"
+        selector: app.kubernetes.io/name == "orchestrator-agent"
+        serviceAccounts:
+          names: [orchestrator-agent]
+      destination:
+        ports: [15008]

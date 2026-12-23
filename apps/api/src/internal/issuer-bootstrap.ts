@@ -4,38 +4,38 @@ import type { IncomingMessage } from 'node:http';
 import { z } from 'zod';
 
 export const gatewayBootstrapAudience = 'vio-api-gateway';
-const issuer = 'workload-identity-issuer';
 const namespace = 'vio-platform';
 const token = z
   .string()
   .max(8192)
   .regex(/^[\w-]+\.[\w-]+\.[\w-]+$/)
   .refine((value) => !/\s/.test(value));
-const verifiedReview = z.object({
-  apiVersion: z.literal('authentication.k8s.io/v1'),
-  kind: z.literal('TokenReview'),
-  status: z.object({
-    authenticated: z.literal(true),
-    audiences: z
-      .array(z.string())
-      .refine((audiences) => audiences.length === 1 && audiences[0] === gatewayBootstrapAudience),
-    error: z.literal('').optional(),
-    user: z.object({
-      username: z.literal(`system:serviceaccount:${namespace}:${issuer}`),
-      uid: z.uuid(),
-      groups: z
+const verifiedReview = (account: string) =>
+  z.object({
+    apiVersion: z.literal('authentication.k8s.io/v1'),
+    kind: z.literal('TokenReview'),
+    status: z.object({
+      authenticated: z.literal(true),
+      audiences: z
         .array(z.string())
-        .refine((groups) =>
-          [
-            'system:authenticated',
-            'system:serviceaccounts',
-            `system:serviceaccounts:${namespace}`,
-          ].every((group) => groups.includes(group)),
-        ),
-      extra: z.object({ 'authentication.kubernetes.io/pod-uid': z.tuple([z.uuid()]) }),
+        .refine((audiences) => audiences.length === 1 && audiences[0] === gatewayBootstrapAudience),
+      error: z.literal('').optional(),
+      user: z.object({
+        username: z.literal(`system:serviceaccount:${namespace}:${account}`),
+        uid: z.uuid(),
+        groups: z
+          .array(z.string())
+          .refine((groups) =>
+            [
+              'system:authenticated',
+              'system:serviceaccounts',
+              `system:serviceaccounts:${namespace}`,
+            ].every((group) => groups.includes(group)),
+          ),
+        extra: z.object({ 'authentication.kubernetes.io/pod-uid': z.tuple([z.uuid()]) }),
+      }),
     }),
-  }),
-});
+  });
 
 async function readReviewResponse(response: IncomingMessage): Promise<unknown> {
   try {
@@ -91,19 +91,26 @@ async function review(callerToken: string): Promise<unknown> {
   });
 }
 
-export function createIssuerBootstrapVerifier(
-  reviewToken: (token: string) => Promise<unknown> = review,
-) {
+function createVerifier(account: string, reviewToken: (token: string) => Promise<unknown>) {
+  const response = verifiedReview(account);
   return async (authorization: readonly string[]) => {
     const match = authorization.length === 1 && /^Bearer ([^\s]+)$/i.exec(authorization[0]);
     const parsed = token.safeParse(match ? match[1] : undefined);
     if (!parsed.success) return 'rejected';
     try {
-      return verifiedReview.safeParse(await reviewToken(parsed.data)).success
+      return response.safeParse(await reviewToken(parsed.data)).success
         ? 'authenticated'
         : 'rejected';
     } catch {
       return 'unavailable';
     }
   };
+}
+
+export function createIssuerBootstrapVerifier(reviewToken = review) {
+  return createVerifier('workload-identity-issuer', reviewToken);
+}
+
+export function createToolGatewayBootstrapVerifier(reviewToken = review) {
+  return createVerifier('tool-gateway', reviewToken);
 }

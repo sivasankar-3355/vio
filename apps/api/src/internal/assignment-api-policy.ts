@@ -1,3 +1,4 @@
+import { OPERATION_SCOPE_ROUTE } from '@vio/shared-types';
 import { z } from 'zod';
 import { gatewayBootstrapAudience } from './issuer-bootstrap';
 
@@ -11,7 +12,11 @@ const responseSchema = z.strictObject({
   decision_id: z.uuid().optional(),
 });
 
-export async function authorizeAssignmentVerification(scanId: string) {
+async function authorize(
+  scanId: string,
+  workloadId: 'workload-identity-issuer' | 'tool-gateway',
+  route: typeof assignmentVerificationRoute | typeof OPERATION_SCOPE_ROUTE,
+) {
   const signal = AbortSignal.timeout(3000);
   try {
     const response = await fetch(endpoint, {
@@ -25,13 +30,13 @@ export async function authorizeAssignmentVerification(scanId: string) {
           context: {
             identity: {
               kind: 'kubernetes-tokenreview',
-              workloadId: 'workload-identity-issuer',
+              workloadId,
               audience: gatewayBootstrapAudience,
             },
             request: {
               destination: 'api',
               method: 'POST',
-              path: assignmentVerificationRoute.replace(':scanId', scanId),
+              path: route.replace(':scanId', scanId),
               scanId,
             },
           },
@@ -70,4 +75,12 @@ export async function authorizeAssignmentVerification(scanId: string) {
   } catch {
     return 'unavailable';
   }
+}
+
+export function authorizeAssignmentVerification(scanId: string) {
+  return authorize(scanId, 'workload-identity-issuer', assignmentVerificationRoute);
+}
+
+export function authorizeOperationScope(scanId: string) {
+  return authorize(scanId, 'tool-gateway', OPERATION_SCOPE_ROUTE);
 }

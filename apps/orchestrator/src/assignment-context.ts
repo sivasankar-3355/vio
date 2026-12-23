@@ -7,7 +7,7 @@ import {
 } from '@vio/shared-types';
 import { z } from 'zod';
 
-const handoffSchema = z.strictObject({
+export const handoffSchema = z.strictObject({
   scanId: z.uuidv4().refine((id) => id === id.toLowerCase()),
   assignmentCredential: z.string().length(43).regex(ASSIGNMENT_CREDENTIAL_PATTERN),
   assignmentExpiresAt: z.iso.datetime({ precision: 3 }),

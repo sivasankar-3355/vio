@@ -20,3 +20,45 @@ decision := common.allowed if {
 	request.path == sprintf("/internal/v1/scans/%s/assignment/verify", [request.scanId])
 	common.permitted("api", identity.workloadId, "POST /internal/v1/scans/:scanId/assignment/verify", request.destination, identity.audience)
 }
+
+# This permit gates the scope reader. The Gateway must check current assignment
+# eligibility and Tool Gateway must independently enforce the operation decision.
+decision := common.allowed if {
+	ctx := common.context("api")
+	common.shape(ctx, {"identity", "request"}, set())
+	identity := ctx.identity
+	req := ctx.request
+	common.shape(identity, {"kind", "workloadId", "audience"}, set())
+	identity.kind == "kubernetes-tokenreview"
+	common.shape(req, {"destination", "method", "path", "scanId"}, set())
+	common.uuid(req.scanId)
+	req.method == "POST"
+	req.path == sprintf("/internal/v1/scans/%s/assignment/scope", [req.scanId])
+	common.permitted("api", identity.workloadId, "POST /internal/v1/scans/:scanId/assignment/scope", req.destination, identity.audience)
+}
+
+# For the Orchestrator's initiation PEP after independent current assignment
+# verification. A validated Gateway bearer by itself cannot satisfy this rule.
+decision := common.allowed if {
+	ctx := common.context("api")
+	common.shape(ctx, {"identity", "request", "scan", "assignment"}, set())
+	identity := ctx.identity
+	req := ctx.request
+	scan := ctx.scan
+	assignment := ctx.assignment
+	common.shape(identity, {"kind", "workloadId", "audience"}, set())
+	identity.kind == "kubernetes-tokenreview"
+	common.shape(req, {"destination", "method", "path", "scanId"}, set())
+	req.method == "POST"
+	req.path == "/internal/v1/scans/initiate"
+	common.uuid(req.scanId)
+	common.shape(scan, {"scanId", "status"}, set())
+	scan.scanId == req.scanId
+	scan.status == "INITIALIZING"
+	common.shape(assignment, {"scanId", "assignmentId", "workloadId", "status", "expiresAt"}, set())
+	assignment.scanId == req.scanId
+	common.uuid(assignment.assignmentId)
+	assignment.workloadId == "orchestrator"
+	common.eligible_assignment(assignment.status, assignment.expiresAt)
+	common.permitted("api", identity.workloadId, "POST /internal/v1/scans/initiate", req.destination, identity.audience)
+}

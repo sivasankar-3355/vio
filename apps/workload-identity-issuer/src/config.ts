@@ -11,6 +11,10 @@ export const operationTokenLifetime = lifetime;
 
 const environment = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  VIO_BOOTSTRAP_REVIEW_POD_IP: z
+    .ipv4()
+    .refine((value) => value !== '0.0.0.0' && !value.startsWith('127.'))
+    .optional(),
   HOST: z.literal('127.0.0.1').default('127.0.0.1'),
   PORT: z
     .string()

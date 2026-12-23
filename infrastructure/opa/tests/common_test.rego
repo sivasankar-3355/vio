@@ -17,7 +17,9 @@ test_missing_permission_data_denies if {
 }
 
 test_scope_registry_matches_current_workers if {
-	count(data.vio_permissions.grants) == 17
+	count({grant | some grant in data.vio_permissions.grants; grant.category in {"operation", "credential_issuance"}}) == 2 * count(actions)
+	count({grant | some grant in data.vio_permissions.grants; grant.category == "api"}) == 3
+	count({grant | some grant in data.vio_permissions.grants; grant.category == "a2a"}) == 0
 	every action in actions {
 		common.permitted("operation", "orchestrator", action, "tool-gateway", "vio-tool-gateway")
 		common.permitted("credential_issuance", "orchestrator", action, "tool-gateway", "vio-tool-gateway")

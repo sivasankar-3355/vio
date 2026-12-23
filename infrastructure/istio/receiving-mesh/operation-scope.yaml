@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: vio-api-operation-scope
+  namespace: vio-app
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: api-gateway
+    vio.dev/operation-scope: enabled
+  ports:
+    - name: http
+      port: 3003
+      targetPort: 3003
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: vio-api-operation-scope-allow
+  namespace: vio-app
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api-gateway
+      vio.dev/operation-scope: enabled
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: [cluster.local/ns/vio-platform/sa/tool-gateway]
+      to:
+        - operation:
+            ports: ['3003']
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: vio-api-operation-scope-deny-other-callers
+  namespace: vio-app
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api-gateway
+      vio.dev/operation-scope: enabled
+  action: DENY
+  rules:
+    - from:
+        - source:
+            notPrincipals: [cluster.local/ns/vio-platform/sa/tool-gateway]
+      to:
+        - operation:
+            ports: ['3003']
+---
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata:
+  name: vio-api-operation-scope-caller
+  namespace: vio-app
+spec:
+  selector: app.kubernetes.io/name == "api-gateway" && vio.dev/operation-scope == "enabled"
+  types: [Ingress]
+  ingress:
+    - action: Allow
+      protocol: TCP
+      source:
+        namespaceSelector: kubernetes.io/metadata.name == "vio-platform"
+        selector: app.kubernetes.io/name == "tool-gateway"
+        serviceAccounts:
+          names: [tool-gateway]
+      destination:
+        ports: [15008]

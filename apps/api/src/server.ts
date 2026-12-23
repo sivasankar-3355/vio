@@ -7,6 +7,7 @@ import { createApp } from './app';
 import type { ApiConfig } from './config/env';
 import { createFindingRepository } from './findings/finding-repository';
 import { createAssignmentApp } from './internal/assignment-app';
+import { createOperationScopeApp } from './internal/operation-scope-app';
 import { createFindingRouter } from './routes/findings';
 import { createScanRouter } from './routes/scans';
 import { createScanRepository } from './scans/scan-repository';
@@ -64,15 +65,20 @@ export async function startGateway(
         apiRouter,
       }),
     );
+    const assignments = createScanAssignmentService(repository, config.SCAN_ASSIGNMENT_TTL_SECONDS);
     if (config.VIO_ASSIGNMENT_POD_IP) {
       const privateServer = createServer(
         { requestTimeout: 10_000, headersTimeout: 5_000 },
-        createAssignmentApp(
-          logger,
-          createScanAssignmentService(repository, config.SCAN_ASSIGNMENT_TTL_SECONDS),
-        ),
+        createAssignmentApp(logger, assignments),
       );
       await listen(privateServer, 3002, config.VIO_ASSIGNMENT_POD_IP);
+    }
+    if (config.VIO_OPERATION_SCOPE_POD_IP) {
+      const scopeServer = createServer(
+        { requestTimeout: 10_000, headersTimeout: 5_000 },
+        createOperationScopeApp(logger, assignments),
+      );
+      await listen(scopeServer, 3003, config.VIO_OPERATION_SCOPE_POD_IP);
     }
     await listen(server, config.PORT, config.HOST);
   } catch (error: unknown) {

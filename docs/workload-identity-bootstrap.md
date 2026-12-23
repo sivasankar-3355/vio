@@ -1,14 +1,14 @@
 # Kubernetes workload identity bootstrap
 
-Module 4.1 uses the approved projected ServiceAccount tokens and Kubernetes TokenReview. Kubernetes authenticates the Pod's ServiceAccount and checks the requested audience. Vio maps the verified identity to a registered workload and applies a receiver-specific bootstrap allowlist. Module 4.3 prepares [scan assignment](scan-assignment.md) as a separate verification step. OPA integration, operation authorization and runtime Vio credential issuance remain pending. See the [issuer foundation](../apps/workload-identity-issuer/README.md) for offline RS256 signing. All protected HTTP routes remain unmounted.
+Module 4.1 uses the approved projected ServiceAccount tokens and Kubernetes TokenReview. Kubernetes authenticates the Pod's ServiceAccount and checks the requested audience. Vio maps the verified identity to a registered workload and applies a receiver-specific bootstrap allowlist. Module 4.3 prepares [scan assignment](scan-assignment.md) as a separate verification step. Module 4.6.6 verifies the private review and current scope paths and independent receiver authorization with Kind fixtures. Live Vio credential issuance remains gated on authenticated audit delivery. See the [issuer foundation](../apps/workload-identity-issuer/README.md) for offline RS256 signing. The private bootstrap listeners have independent opt-in Pod IP settings.
 
 ## Accounts and permissions
 
-| Namespace | Dedicated ServiceAccounts |
-| --- | --- |
-| `vio-app` | `dashboard`, `api-gateway`, `orchestrator-agent`, `repository-intelligence-agent`, `remediation-agent` |
-| `vio-platform` | `tool-gateway`, `opa`, `workload-identity-issuer`, `worker-dispatcher`, `finding-processing`, `memory-service`, `audit-service` |
-| `vio-workers` | `repository-checkout-worker`, `sast-worker`, `sca-worker`, `secrets-worker`, `api-security-worker`, `container-worker`, `iac-worker`, `ai-security-worker` |
+| Namespace      | Dedicated ServiceAccounts                                                                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vio-app`      | `dashboard`, `api-gateway`, `orchestrator-agent`, `repository-intelligence-agent`, `remediation-agent`                                                     |
+| `vio-platform` | `tool-gateway`, `opa`, `workload-identity-issuer`, `worker-dispatcher`, `finding-processing`, `memory-service`, `audit-service`                            |
+| `vio-workers`  | `repository-checkout-worker`, `sast-worker`, `sca-worker`, `secrets-worker`, `api-security-worker`, `container-worker`, `iac-worker`, `ai-security-worker` |
 
 All 20 accounts disable automatic mounting. Future Pod templates must set `automountServiceAccountToken: false` as well. The three namespaces enforce the restricted Pod Security Standard. The approved data namespace is outside this identity inventory.
 
@@ -16,12 +16,12 @@ The `vio-token-reviewer` ClusterRole grants only `create` on `authentication.k8s
 
 ## Audiences and projections
 
-| Target audience | Credential holder | Receiving boundary |
-| --- | --- | --- |
-| `vio-api-gateway` | Workload Identity Issuer | Gateway bootstrap authentication. The current internal API prerequisites still apply. |
-| `vio-workload-identity-issuer` | API Gateway and Orchestrator are in the initial bootstrap allowlist | Issuer bootstrap authentication. Confirm each issuance path and its assignments before activation. |
-| `vio-orchestrator` | API Gateway candidate credential for future initiation. The local probe checks projection only. | Orchestrator initiation remains disabled. The Orchestrator has no TokenReview permission. Final authenticated initiation must use the approved receiver authorization design. |
-| Actual Kubernetes API audience | Gateway and Issuer reviewers | Kubernetes API. The Pod authenticates the review request with its own credential. |
+| Target audience                | Credential holder                                                   | Receiving boundary                                                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vio-api-gateway`              | Workload Identity Issuer and Tool Gateway                           | Separate exact-account listeners for proof and live scope checks.                                                                              |
+| `vio-workload-identity-issuer` | API Gateway and Orchestrator are in the initial bootstrap allowlist | Issuer bootstrap authentication. Confirm each issuance path and its assignments before activation.                                             |
+| `vio-orchestrator`             | API Gateway                                                         | Issuer reviews the Gateway token on the Orchestrator’s behalf. An initiation permit requires independent current assignment and policy checks. |
+| Actual Kubernetes API audience | Gateway and Issuer reviewers                                        | Kubernetes API. The Pod authenticates the review request with its own credential.                                                              |
 
 The probe reads the local API server's configured `--api-audiences`, with the service-account issuer as Kubernetes's default when the flag is absent. This Kind cluster uses `https://kubernetes.default.svc.cluster.local`. Verify the actual value independently for each environment. The API uses a different audience from the three application receivers. [Kubernetes ServiceAccount configuration](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/)
 
@@ -58,4 +58,4 @@ The probe refuses a different current context. It checks effective permissions, 
 
 Existing legacy lab policies and workloads are outside these Vio namespaces. That lab's sandbox admission policy does not validate Vio worker templates. Vio worker admission, default-deny network policies, production API egress and audit handling need verification before workloads are deployed. Bootstrap identity alone grants no access to scans, artifacts, worker Jobs or other Vio data.
 
-The [Kind Ambient mesh](../infrastructure/istio/README.md) adds a transport identity boundary. SPIFFE identity and HBONE terminate at mesh proxies. Istiod uses its own infrastructure TokenReview permissions for mesh authentication. Application TokenReview, audience and assignment verification remain independent. STRICT mTLS now protects the enrolled Kind namespaces. The only application credential exchange verified after that rollout is the private assignment bootstrap on disposable workloads.
+The [Kind Ambient mesh](../infrastructure/istio/README.md) adds a transport identity boundary. SPIFFE identity and HBONE terminate at mesh proxies. Istiod uses its own infrastructure TokenReview permissions for mesh authentication. Application TokenReview, audience and assignment verification remain independent. STRICT mTLS now protects the enrolled Kind namespaces. Disposable Kind workloads verified private assignment bootstrap, Gateway sender review and current scope retrieval. [Receiver trust boundaries](../infrastructure/istio/receiving-mesh/README.md)

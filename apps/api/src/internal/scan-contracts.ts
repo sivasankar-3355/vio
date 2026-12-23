@@ -2,6 +2,8 @@ import {
   ASSIGNED_SCAN_WORKLOAD,
   ASSIGNMENT_SCAN_STATUSES,
   INTERNAL_API_ERRORS,
+  SCAN_ACTION_IDS,
+  type OperationScopeRequest,
   type AuthoritativeScanScopeResponse,
   type InternalApiErrorResponse,
   type ScanInitiationRequest,
@@ -71,3 +73,9 @@ export const verifiedScanAssignment = authoritativeScanScopeResponse.extend({
   assignmentExpiresAt: z.iso.datetime({ precision: 3 }),
   status: z.enum(ASSIGNMENT_SCAN_STATUSES),
 }) satisfies z.ZodType<VerifiedScanAssignment>;
+
+export const operationScopeRequest = z.strictObject({
+  assignmentId: scanIdentifier,
+  workloadId: z.literal(ASSIGNED_SCAN_WORKLOAD),
+  action: z.enum(SCAN_ACTION_IDS),
+}) satisfies z.ZodType<OperationScopeRequest>;

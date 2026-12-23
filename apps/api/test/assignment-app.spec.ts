@@ -5,7 +5,11 @@ import { Writable } from 'node:stream';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createLogger } from '../src/config/logger';
 import { createAssignmentApp } from '../src/internal/assignment-app';
-import { createIssuerBootstrapVerifier } from '../src/internal/issuer-bootstrap';
+import { createOperationScopeApp } from '../src/internal/operation-scope-app';
+import {
+  createIssuerBootstrapVerifier,
+  createToolGatewayBootstrapVerifier,
+} from '../src/internal/issuer-bootstrap';
 import { buildScanScope } from '../src/scans/scan-policy';
 
 const scanId = randomUUID();
@@ -182,4 +186,71 @@ it('fails closed on TokenReview errors and unavailable OPA without reading the a
   expect(server.verify).not.toHaveBeenCalled();
   expect(JSON.stringify(server.log)).not.toContain('synthetic TokenReview outage');
   expect(JSON.stringify(server.log)).not.toContain('synthetic OPA transport outage');
+});
+
+it('isolates the Tool Gateway scope route and returns only current assigned scope', async () => {
+  const scopeForOperation = vi.fn(async () => responseBody);
+  const authorize = vi.fn(async () => 'allowed' as const);
+  const tokenReview = vi.fn(
+    async (): Promise<unknown> => ({
+      ...review,
+      status: {
+        ...review.status,
+        user: {
+          ...review.status.user,
+          username: 'system:serviceaccount:vio-platform:tool-gateway',
+        },
+      },
+    }),
+  );
+  const app = createOperationScopeApp(
+    createLogger('silent'),
+    { scopeForOperation },
+    createToolGatewayBootstrapVerifier(tokenReview),
+    authorize,
+  );
+  const server = app.listen(0, '127.0.0.1');
+  close.push(
+    () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  );
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected port');
+  const route = path.replace('/verify', '/scope');
+  const body = {
+    assignmentId: responseBody.assignmentId,
+    workloadId: 'orchestrator',
+    action: 'repository-checkout',
+  };
+  const post = (url = route, input: unknown = body) =>
+    clientFetch(`http://127.0.0.1:${address.port}${url}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  const success = await post();
+  expect(success.status).toBe(200);
+  expect(await success.json()).toEqual(responseBody);
+  expect((await post(path)).status).toBe(404);
+  expect((await post(route + '?debug=1')).status).toBe(400);
+  expect((await post(route, { ...body, assignmentCredential: bearer })).status).toBe(400);
+
+  tokenReview.mockResolvedValueOnce(review);
+  expect((await post()).status).toBe(401);
+  tokenReview.mockResolvedValueOnce({
+    ...review,
+    status: { ...review.status, audiences: ['vio-orchestrator'] },
+  });
+  expect((await post()).status).toBe(401);
+  tokenReview.mockRejectedValueOnce(new Error('Unavailable'));
+  expect((await post()).status).toBe(503);
+  scopeForOperation.mockRejectedValueOnce(new Error(bearer));
+  const unavailable = await post();
+  expect(unavailable.status).toBe(503);
+  expect(await unavailable.text()).not.toContain(bearer);
+  expect(scopeForOperation).toHaveBeenCalledTimes(2);
 });

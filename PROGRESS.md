@@ -34,9 +34,19 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 4.6.3 | Complete | Verified isolated Layer 4 and waypoint HTTP policy, including direct and alternate address denial. OPA waypoint staged |
 | 4.6.4 | Complete | Verified the OPA decision-only waypoint and backend transport restrictions on Kind, with a fail-closed issuer client ready for integration |
 | 4.6.5 | Verified on Kind fixtures | Private assignment bootstrap and scoped issuance verified. Live issuance requires authenticated audit ingestion |
+| 4.6.6 | Verified on Kind fixtures | Private sender review and current scope lookup, independent receiver decisions, and denial after assignment revocation |
 | Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
-Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synthetic integration criteria. Live credential issuance is gated on authenticated audit delivery. Module 4.6.6 is next.
+Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synthetic integration criteria. Live credential issuance is gated on authenticated audit delivery. Module 4.6.6 meets its synthetic receiver criteria. Deployed key trust, live initiation and authenticated audit delivery remain gated.
+
+## Receiving-service enforcement
+
+- Activated the approved private Gateway scope and Issuer sender-review overlays on `kind-security-lab`. Two ClusterIP listeners use distinct Pod ports, exact ServiceAccount and namespace restrictions in Calico, and explicit Istio DENY policies for other principals. The issuer-only proof verification path retains its independent port and caller. Both reviewers reuse their existing TokenReview grants. See the [receiver inventory](docs/internal-api-contracts.md#module-466-receiver-inventory-and-approval-gates) and [Kind guide](infrastructure/istio/receiving-mesh/README.md).
+- Verified the Kind Service DNS and direct Pod IP paths with disposable restricted, sidecar-free workloads. The Gateway and Issuer denied wrong token audiences and missing credentials. Unauthorized enrolled and non-mesh workloads were denied. The Orchestrator verified the Gateway for its exact audience and obtained a separate live OPA API decision with synthetic current assignment facts.
+- A legitimate synthetic JWT, issued after live TokenReview and OPA, reached the operation authorization stub. A repeat request rechecked current authority. The same token was denied after the fixture revoked its assignment. Cross-scan and cross-target requests were denied. Offline receiver tests cover stale scope, malformed trust data, unavailable dependencies, audit acknowledgement failure and credential redaction. All fixture Pods were removed. Both private Services have no application endpoints. OPA and its existing waypoint remain ready.
+- Workspace formatting, lint, type checking, builds, seven Nx test tasks and 238 standalone tests passed. MongoDB passed 4 execution, 9 API and 28 consolidated database integration tests, including replay-key conflicts and assignment persistence. The pinned OPA runtime passed strict validation and 126 native tests with 100% reported line coverage.
+- The full npm audit still fails with 15 development dependency entries (8 low, 3 moderate and 4 high). The four high package entries trace to the Angular build chain through `domutils`. The production-only audit found zero. [Separate dependency review](docs/api-security-testing.md#development-dependency-review-23-december-2026)
+- Live issuance remains disabled until authenticated audit delivery is verified. Deployed JWKS trust, the live Orchestrator handoff resolver, A2A delegation and dispatch remain pending. The receiver test uses ephemeral signing keys and a synthetic assignment repository. It creates no execution or queue records.
 
 ## Secure OPA integration
 

@@ -5,7 +5,13 @@ import { SCAN_ACTION_IDS, type ExecutionAuthorization, type ExecutionId } from '
 import { mongo, Schema, type Connection } from 'mongoose';
 import { z } from 'zod';
 
-import { action, hasOperationSnapshot, snapshot, uuid } from '../operation-contracts';
+import {
+  action,
+  idempotencyKey,
+  hasOperationSnapshot,
+  snapshot,
+  uuid,
+} from '../operation-contracts';
 const repository = z
   .strictObject({ canonicalUrl: z.string(), owner: z.string(), repository: z.string() })
   .refine((value) => isDeepStrictEqual(parseGitHubRepositoryUrl(value.canonicalUrl), value));
@@ -22,12 +28,7 @@ const authorizationInput = z.strictObject({
     .refine((value) => !/[^!-~]/.test(value)),
   authorizedAt: z.date(),
   expiresAt: z.date(),
-  idempotencyKey: z
-    .string()
-    .min(1)
-    .max(128)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/)
-    .refine((value) => !/[^A-Za-z0-9._:-]/.test(value)),
+  idempotencyKey,
 });
 
 type AuthorizationDocument = Omit<ExecutionAuthorization, 'executionId'> & {

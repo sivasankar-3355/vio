@@ -95,3 +95,22 @@ spec:
       ports:
         - port: 15008
           protocol: TCP
+---
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata:
+  name: opa-waypoint-orchestrator-api
+  namespace: vio-platform
+spec:
+  selector: gateway.networking.k8s.io/gateway-name == "opa-waypoint"
+  types: [Ingress]
+  ingress:
+    - action: Allow
+      protocol: TCP
+      source:
+        namespaceSelector: kubernetes.io/metadata.name == "vio-app"
+        selector: app.kubernetes.io/name == "orchestrator-agent"
+        serviceAccounts:
+          names: [orchestrator-agent]
+      destination:
+        ports: [15008]

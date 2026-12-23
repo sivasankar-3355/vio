@@ -46,3 +46,16 @@ spec:
               ]
             methods: [POST]
             paths: [/v1/data/vio/api/decision]
+
+    - from:
+        - source:
+            principals: ['cluster.local/ns/vio-app/sa/orchestrator-agent']
+      to:
+        - operation:
+            hosts:
+              [
+                vio-opa.vio-platform.svc.cluster.local,
+                'vio-opa.vio-platform.svc.cluster.local:8181',
+              ]
+            methods: [POST]
+            paths: [/v1/data/vio/api/decision]

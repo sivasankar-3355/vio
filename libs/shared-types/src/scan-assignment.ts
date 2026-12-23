@@ -1,4 +1,4 @@
-import type { AuthoritativeScanScopeResponse, ScanId } from './index';
+import type { AuthoritativeScanScopeResponse, ScanActionId, ScanId } from './index';
 
 export const ASSIGNED_SCAN_WORKLOAD = 'orchestrator';
 export const ASSIGNMENT_SCAN_STATUSES = Object.freeze(['INITIALIZING', 'RUNNING'] as const);
@@ -23,4 +23,14 @@ export interface VerifiedScanAssignment extends AuthoritativeScanScopeResponse {
   readonly workloadId: typeof ASSIGNED_SCAN_WORKLOAD;
   readonly assignmentExpiresAt: string;
   readonly status: (typeof ASSIGNMENT_SCAN_STATUSES)[number];
+}
+
+export const OPERATION_SCOPE_ROUTE = '/internal/v1/scans/:scanId/assignment/scope';
+export const GATEWAY_BOOTSTRAP_REVIEW_ROUTE = '/internal/v1/bootstrap/gateway/review';
+export const SCAN_INITIATION_ROUTE = '/internal/v1/scans/initiate';
+
+export interface OperationScopeRequest {
+  readonly assignmentId: string;
+  readonly workloadId: typeof ASSIGNED_SCAN_WORKLOAD;
+  readonly action: ScanActionId;
 }

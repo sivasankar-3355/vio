@@ -1,6 +1,6 @@
 {
   "vio_permissions": {
-    "revision": "vio-4.5.1",
+    "revision": "vio-4.6.6",
     "grants": [
       {
         "category": "credential_issuance",
@@ -120,6 +120,20 @@
         "action": "POST /internal/v1/scans/:scanId/assignment/verify",
         "destination": "api",
         "audience": "vio-api-gateway"
+      },
+      {
+        "category": "api",
+        "workload": "tool-gateway",
+        "action": "POST /internal/v1/scans/:scanId/assignment/scope",
+        "destination": "api",
+        "audience": "vio-api-gateway"
+      },
+      {
+        "category": "api",
+        "workload": "api",
+        "action": "POST /internal/v1/scans/initiate",
+        "destination": "orchestrator",
+        "audience": "vio-orchestrator"
       }
     ]
   }

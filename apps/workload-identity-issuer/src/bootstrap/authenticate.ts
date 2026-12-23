@@ -40,6 +40,7 @@ const workloads = new Map(
 
 // Bootstrap callers only. Operation and scan authorization run independently.
 const receiverCallers = {
+  'vio-orchestrator': new Set<WorkloadIdentity>(['api']),
   'vio-api-gateway': new Set<WorkloadIdentity>(['workload-identity-issuer']),
   'vio-workload-identity-issuer': new Set<WorkloadIdentity>(['api', 'orchestrator']),
 } as const;
@@ -90,7 +91,13 @@ export function createBootstrapAuthenticator(receiver: Receiver, review: ReviewT
         return { outcome: 'unavailable' };
       }
       const status = record(result.status);
-      if (status?.authenticated !== true || status.error || !contains(status.audiences, receiver)) {
+      if (
+        status?.authenticated !== true ||
+        status.error ||
+        !Array.isArray(status.audiences) ||
+        status.audiences.length !== 1 ||
+        status.audiences[0] !== receiver
+      ) {
         return { outcome: 'rejected' };
       }
 

@@ -83,3 +83,24 @@ Dependencies and the lockfile were left as-is. No force fix was applied.
 ## Deferred runtime controls
 
 Module 4 must establish workload bootstrap and identity, trusted scan assignment, audience and credential validation, OPA API and A2A enforcement, and attributable audit events. Non-mounted internal endpoints and public DTO restrictions are the exercised controls today. Checkout egress and repository safety, protected tool execution, agent handling of untrusted context, and deployment isolation remain separate implementation and verification work.
+
+## Development dependency review, 23 December 2026
+
+The full `npm audit --audit-level=high` gate reports 15 packages with findings
+(8 low, 3 moderate and 4 high). The production-only audit reports zero.
+`npm ls` traces the four high package entries to Angular's build tooling:
+
+| Reported package | Installed | Relationship                                                                                                                                                                                                         |
+| ---------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `domutils`       | 3.2.2     | Direct availability advisories. Both high advisories are fixed in 4.1.0. [CVE-2026-145165](https://github.com/advisories/GHSA-42h4-gpjh-8xhf) · [CVE-2026-145164](https://github.com/advisories/GHSA-67qx-9g9r-35qr) |
+| `css-select`     | 6.0.0     | Consumes the affected `domutils` through the selector build path.                                                                                                                                                    |
+| `htmlparser2`    | 10.1.0    | Consumes the same affected `domutils`; npm lists an available fix for this dependency path.                                                                                                                          |
+| `beasties`       | 0.4.1     | Brings both dependencies into `@angular/build@21.2.33` for critical CSS processing.                                                                                                                                  |
+
+No direct Vio application or library imports of those parsing APIs were found.
+The reviewed dependency path builds the dashboard, and its inputs are part
+of the build workspace. Build and CI availability remain relevant when
+building unreviewed input. npm proposes `@angular/build@22.3.2` as the force-fix
+for the full affected chain, a major upgrade. A compatible Angular/Nx
+upgrade or a tested compatible dependency update needs a separate review
+and fresh audit. The original audit gate and lockfile remain in effect.

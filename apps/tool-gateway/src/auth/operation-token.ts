@@ -38,8 +38,8 @@ const claims = z.strictObject({
 }) satisfies z.ZodType<OperationTokenClaims>;
 
 export interface AuthenticatedWorkload {
-  readonly workloadId: OperationTokenClaims['sub'];
-  readonly actor: OperationTokenClaims['actor'];
+  readonly workloadId: typeof ASSIGNED_SCAN_WORKLOAD;
+  readonly actor: typeof ASSIGNED_SCAN_WORKLOAD;
   readonly audience: OperationTokenClaims['aud'];
   readonly tokenId: string;
   readonly issuedAt: number;

@@ -11,13 +11,14 @@ The Service is ClusterIP only on TCP 8181. The waypoint accepts the fixed
 authority `vio-opa.vio-platform.svc.cluster.local` with or without its
 explicit port. It authorizes each exact POST route separately.
 
-| Caller namespace | Caller ServiceAccount | Method and decision path | Use |
-| --- | --- | --- | --- |
-| `vio-platform` | `workload-identity-issuer` | `POST /v1/data/vio/credential_issuance/decision` | Decides whether a verified request may receive a scoped credential |
-| `vio-platform` | `tool-gateway` | `POST /v1/data/vio/operation/decision` | Evaluates a verified operation and its current authority |
-| `vio-platform` | `tool-gateway` | `POST /v1/data/vio/a2a/decision` | Evaluates A2A requests. Rego denies these pending exact delegation contracts |
-| `vio-app` | `api-gateway` | `POST /v1/data/vio/api/decision` | Evaluates the bootstrap assignment verification route |
-| Node kubelet | Node probe | `GET /health/live`, `GET /health/ready` | Separate probe path only |
+| Caller namespace | Caller ServiceAccount      | Method and decision path                         | Use                                                                          |
+| ---------------- | -------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `vio-platform`   | `workload-identity-issuer` | `POST /v1/data/vio/credential_issuance/decision` | Decides whether a verified request may receive a scoped credential           |
+| `vio-platform`   | `tool-gateway`             | `POST /v1/data/vio/operation/decision`           | Evaluates a verified operation and its current authority                     |
+| `vio-platform`   | `tool-gateway`             | `POST /v1/data/vio/a2a/decision`                 | Evaluates A2A requests. Rego denies these pending exact delegation contracts |
+| `vio-app`        | `api-gateway`              | `POST /v1/data/vio/api/decision`                 | Evaluates bootstrap proof verification and the read-only scope route         |
+| `vio-app`        | `orchestrator-agent`       | `POST /v1/data/vio/api/decision`                 | Independent initiation policy, with trusted context in fixtures              |
+| Node kubelet     | Node probe                 | `GET /health/live`, `GET /health/ready`          | Separate probe path only                                                     |
 
 No other receiving workload has an approved API decision contract to
 activate here. The rules grant transport to ask for a decision. Rego
@@ -45,7 +46,7 @@ pod creation, Pod label changes and ServiceAccount use under trusted
 deployment administration. Neither an OPA HTTP response nor any mesh
 identity grants scan permissions by itself.
 
-The targetRef HTTP policies use an empty ALLOW baseline and three scoped
+The targetRef HTTP policies use an empty ALLOW baseline and four scoped
 rules. Destination selector policies deny non-waypoint principals and allow
 the waypoint only on backend TCP 8181. Calico retains the OPA ingress and
 egress deny-all baseline, with an additive waypoint ingress exception on

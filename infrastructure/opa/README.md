@@ -6,11 +6,11 @@ Module 4.5 deploys the official OPA runtime in isolated Kind mode and implements
 
 The Rego v1 packages live in `policies/`. `common.rego` defines closed shapes, exact permission matching, ID and repository consistency, authoritative scope, verified snapshot shape, assignment expiry using OPA time, and eligible scan states. Separate `credential_issuance.rego`, `operation.rego`, `api.rego` and `a2a.rego` documents expose the decisions. `http_authz.rego` controls OPA's own HTTP API. `health.rego` checks that the expected decision documents and permission data are loaded. Native tests and REST test fixtures stay in `tests/` and outside the Kubernetes ConfigMap.
 
-| Category | Authenticated workload | Destination and audience | Action grants |
-| --- | --- | --- | --- |
-| `credential_issuance`, `operation` | `orchestrator` | `tool-gateway`, `vio-tool-gateway` | `repository-checkout`, `sast`, `sca`, `secrets`, `api-security`, `container`, `iac`, `ai-security` |
-| `api` | `workload-identity-issuer` | `api`, `vio-api-gateway` | `POST /internal/v1/scans/:scanId/assignment/verify` |
-| `a2a` | No grants | No grants | No grants |
+| Category                           | Authenticated workload     | Destination and audience           | Action grants                                                                                      |
+| ---------------------------------- | -------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `credential_issuance`, `operation` | `orchestrator`             | `tool-gateway`, `vio-tool-gateway` | `repository-checkout`, `sast`, `sca`, `secrets`, `api-security`, `container`, `iac`, `ai-security` |
+| `api`                              | `workload-identity-issuer` | `api`, `vio-api-gateway`           | `POST /internal/v1/scans/:scanId/assignment/verify`                                                |
+| `a2a`                              | No grants                  | No grants                          | No grants                                                                                          |
 
 `permissions.json` contains separate exact category, identity, action, destination and audience tuples for these grants. Arrays of interchangeable audiences and actions are not used. The file contains static rules only. Current scan, assignment and resource state always come from the enforcing service's authoritative sources. The issuer and Tool Gateway retain structural validation and authentication but have no duplicate OPA workload grant table.
 
@@ -24,24 +24,24 @@ The input is built by the PEP from verified identity and independently acquired 
 
 The issuer starts with TokenReview and a successful authenticated API Gateway verification of the exact request's scan and assignment credential. The PEP uses the established prepared issuance DTO and adds the requested `scanId` for OPA's independent association check.
 
-| Context field | Trusted source |
-| --- | --- |
-| `workloadId` | Issuer's TokenReview-derived workload identity |
-| `scanId`, `action`, `audience` | Strict token request, treated as operation selectors |
-| `assignmentStatus` | `ACTIVE` only after the Gateway's verification succeeds |
-| `assignment` | Validated `VerifiedScanAssignment`, containing `scanId`, `assignmentId`, `workloadId`, `assignmentExpiresAt`, `status`, `repository`, `allowedActions` and optional `snapshot` |
+| Context field                  | Trusted source                                                                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `workloadId`                   | Issuer's TokenReview-derived workload identity                                                                                                                                 |
+| `scanId`, `action`, `audience` | Strict token request, treated as operation selectors                                                                                                                           |
+| `assignmentStatus`             | `ACTIVE` only after the Gateway's verification succeeds                                                                                                                        |
+| `assignment`                   | Validated `VerifiedScanAssignment`, containing `scanId`, `assignmentId`, `workloadId`, `assignmentExpiresAt`, `status`, `repository`, `allowedActions` and optional `snapshot` |
 
 The policy checks the exact grant and binds the requested scan, verified assignment, workload, active expiry and current scope. It uses the same checkout and scanner eligibility rules as operation policy. It does not issue a broader scope or any credential. The issuer must bind an explicit allow to the exact in-flight validated input using its existing decision receipt contract. The signer uses only the single authorized request, the verified assignment and authoritative repository or snapshot. An allow here does not authorize operation execution.
 
 ### Operation
 
-| Context field | Trusted source |
-| --- | --- |
-| `credential` | Module 4.4 `AuthenticatedWorkload` after verified signature, issuer, audience, lifetime and custom claims. Includes `workloadId`, `actor`, `audience`, `tokenId`, `issuedAt`, `expiresAt`, `scanId`, `assignmentId`, `targets` and `actions`. |
-| `request` | Strict `{scanId, action, target}` operation request accepted by the Tool Gateway's request-to-credential scope check |
-| `scan` | Current API Gateway `AuthoritativeScanScopeResponse` with `scanId`, `repository`, `status`, `allowedActions` and optional `snapshot` |
-| `assignment` | Fresh API Gateway context projected to `{scanId, assignmentId, workloadId, status, expiresAt}`. The original proof is excluded. |
-| `terraformInventory` | For `iac` only. Verified deterministic discovery evidence projected to `{scanId, snapshot, terraformPresent}`, with a literal true only when trusted inventory for that exact snapshot establishes Terraform files. |
+| Context field        | Trusted source                                                                                                                                                                                                                                |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `credential`         | Module 4.4 `AuthenticatedWorkload` after verified signature, issuer, audience, lifetime and custom claims. Includes `workloadId`, `actor`, `audience`, `tokenId`, `issuedAt`, `expiresAt`, `scanId`, `assignmentId`, `targets` and `actions`. |
+| `request`            | Strict `{scanId, action, target}` operation request accepted by the Tool Gateway's request-to-credential scope check                                                                                                                          |
+| `scan`               | Current API Gateway `AuthoritativeScanScopeResponse` with `scanId`, `repository`, `status`, `allowedActions` and optional `snapshot`                                                                                                          |
+| `assignment`         | Fresh API Gateway context projected to `{scanId, assignmentId, workloadId, status, expiresAt}`. The original proof is excluded.                                                                                                               |
+| `terraformInventory` | For `iac` only. Verified deterministic discovery evidence projected to `{scanId, snapshot, terraformPresent}`, with a literal true only when trusted inventory for that exact snapshot establishes Terraform files.                           |
 
 IDs are lowercase UUID v4. Assignment timestamps use UTC RFC 3339 with milliseconds. The JWT times are integer Unix seconds. OPA evaluates whether the assignment and JWT remain current using its own clock. It denies at expiry, including an expiry earlier than the JWT, without extending expiration for clock tolerance. It permits at most five seconds of future issuance skew and limits credentials to 300 seconds. `repository` has exactly `canonicalUrl`, `owner` and `repository`. The Gateway and receiver continue to apply the repository validator. OPA checks that the canonical URL is consistent with that closed identity. The target is `{repositoryUrl}` for checkout and `{repositoryUrl, snapshot}` for scanners. A `snapshot` contains a lowercase 40-hex `commitSha` and a bounded printable `artifactId`.
 
@@ -49,7 +49,9 @@ Checkout requires `INITIALIZING` without a bound snapshot. Scanners require `RUN
 
 ### Internal API and A2A
 
-The only API grant is entry to the proposed assignment verification handler. Its `identity` is `{kind, workloadId, audience}` constructed by the API Gateway from TokenReview. The supported `kind` is `kubernetes-tokenreview`. The `request` is `{destination, method, path, scanId}` derived from the receiving route and validated parameter. The exact request path must match the validated scan UUID. This gate does not require a Vio JWT, avoiding bootstrap recursion. After it allows, the Gateway must independently validate the assignment credential, workload match, expiration and current scan state before returning scope. OPA's decision alone never grants access to scan data.
+The API Gateway uses independently authenticated TokenReview identity `{kind, workloadId, audience}` and a validated request `{destination, method, path, scanId}`. The Issuer can enter the assignment proof handler. The Tool Gateway can enter the separate read-only assignment scope handler. Each POST has an exact path and scan ID. The Gateway checks live assignment and scope after the permit. The Tool Gateway separately enforces the operation decision.
+
+The Orchestrator's initiation decision uses independently verified Gateway identity for `vio-orchestrator`, the exact initiation POST, an `INITIALIZING` scan and a current, active, unexpired Orchestrator assignment for that scan. The Issuer bootstrap review authenticates the Gateway only. Operation and initiation clients reject unavailable or malformed decisions. [Receiver paths and deployment gates](../istio/receiving-mesh/README.md)
 
 API-to-Orchestrator initiation, current-scope retrieval for other callers, lifecycle changes, snapshot binding, artifact and worker APIs, memory and audit endpoints remain denied. Their PEP contracts still need final delegation, identity and authority evidence. See the [internal API inventory](../../docs/internal-api-contracts.md) and [assignment design](../../docs/scan-assignment.md). The Orchestrator's approved future relationships with Repository Intelligence and Remediation remain in the architecture. A2A gives neither relationship a grant until exact action IDs, action-specific workflow prerequisites and authenticated downstream delegation are defined. Reverse invocations and arbitrary destinations have no grant. Receiving agents will enforce their own API decisions.
 
@@ -99,4 +101,4 @@ Module 4.5 recorded 108 of 108 native cases passing, with 100% line coverage acr
 
 Clients must use fixed destinations on authenticated mesh transport, bounded connection and evaluation time, strict response size and schema validation, and no redirect following. The issuer has a prepared client with these limits and a receipt bound to the evaluated context. Deny when OPA is unreachable, times out, returns a non-success HTTP status, evaluates unsuccessfully, yields an undefined or malformed result, sends an unknown reason code, or omits an explicit boolean `allow: true`. Never use a prior allow as a fallback. Report safe reason codes and deployment revisions without evaluating or logging raw credentials. Recheck current authority at the enforcement boundary and preserve conditional writes and dispatch checks. Policy evaluation and subsequent distributed effects are separate operations.
 
-The verified Kind mesh grants decision transport to the three documented ServiceAccounts only. Protected application routes and runtime PEP wiring remain pending. This includes live assignment and scope checks, A2A action and delegation contracts, worker credentials, Dispatcher enforcement and audit integration. Database roles and data ownership are unchanged.
+The Kind mesh grants decision transport to four documented ServiceAccounts. The operation receiver and Orchestrator initiation PEP were verified with Kind fixtures. Deployed key trust, a current-handoff resolver, A2A delegation, worker credentials, Dispatcher enforcement and authenticated audit delivery remain pending. Database roles and data ownership are unchanged.
