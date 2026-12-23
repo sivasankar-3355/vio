@@ -60,3 +60,5 @@ Apply the documented type and scope tags when a future application or worker is 
 The [Kubernetes workload identity bootstrap](workload-identity-bootstrap.md) records the ServiceAccount inventory, TokenReview trust boundary and live Kind checks.
 
 The [issuer foundation](../apps/workload-identity-issuer/README.md) describes the operation credential, signing keys, JWKS and activation requirements.
+
+The [workload security verification report](workload-security-testing.md) records the Module 4.7 regression commands, measured results and remaining runtime gates.

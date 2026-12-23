@@ -5,7 +5,11 @@ import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { setTimeout } from 'node:timers/promises';
-import { ASSIGNED_SCAN_WORKLOAD, OPERATION_TOKEN_AUDIENCE } from '@vio/shared-types';
+import {
+  ASSIGNED_SCAN_WORKLOAD,
+  OPERATION_TOKEN_AUDIENCE,
+  type SecurityAuditEvent,
+} from '@vio/shared-types';
 import express from 'express';
 import pino from 'pino';
 import { createLogger } from '../../../apps/api/src/config/logger';
@@ -113,7 +117,10 @@ async function receive() {
   const input: { credential: string; jwks: unknown } = JSON.parse(await stdin());
   const { credential, jwks } = input;
   const verify = createOperationTokenVerifier(await createLocalVerificationKeys(jwks));
-  const events: unknown[] = [];
+  const events: Pick<
+    SecurityAuditEvent,
+    'scanId' | 'producer' | 'actor' | 'correlation' | 'decision' | 'reasonCode'
+  >[] = [];
   const receiver = createOperationReceiver(verify, async (event) => {
     events.push(event);
   });
@@ -144,10 +151,31 @@ async function receive() {
     while (!existsSync('/tmp/recheck') && Date.now() < deadline) await setTimeout(200);
     assert(existsSync('/tmp/recheck'), 'Fixture revocation was not signaled');
     assert.equal(await post(), 403, 'Receiver accepted JWT after assignment revocation');
+    assert.deepEqual(
+      events.map((event) => event.decision),
+      ['ALLOW', 'ALLOW', 'DENY', 'DENY', 'DENY'],
+    );
+    assert(
+      events.every((event) => event.scanId === scanId),
+      'Audit lost verified scan correlation',
+    );
+    const requestIds = events.map((event) => event.correlation?.requestId ?? '');
+    assert(
+      requestIds.every((id) => /^[a-f0-9-]{36}$/.test(id)),
+      'Audit lost request correlation',
+    );
+    assert.equal(new Set(requestIds).size, events.length, 'Audit reused a request ID');
+    assert(events.every((event) => event.producer.workloadId === 'tool-gateway'));
+    assert(
+      events.every(
+        (event) =>
+          event.actor?.verification === 'verified' && event.actor.workloadId === 'orchestrator',
+      ),
+    );
     assert(!JSON.stringify(events).includes(credential), 'Audit leaked a token');
     assert(!JSON.stringify(events).includes(proof), 'Audit leaked a proof');
     console.log(
-      'Live operation allow, repeat check, cross-scan and cross-target denial, and post-issuance revocation passed',
+      'Live operation allow, repeat check, scope denial, post-issuance revocation and sanitized audit correlation passed',
     );
   } finally {
     server.closeAllConnections();

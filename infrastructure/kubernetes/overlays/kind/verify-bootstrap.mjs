@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 
 const context = 'kind-security-lab';
-const image = 'node:22.20.0-alpine3.21';
+const image =
+  'docker.io/library/node:22.20.0-alpine3.21@sha256:f40aebdd0c1959821ab6d72daecafb2cd1d4c9a958e9952c1d71b84d4458f875';
 const issuer = 'vio-workload-identity-issuer';
 const gateway = 'vio-api-gateway';
 const orchestrator = 'vio-orchestrator';
@@ -42,17 +43,42 @@ const apiAudience =
 assert.ok(apiAudience);
 assert.ok(![issuer, gateway, orchestrator].includes(apiAudience));
 
+const namespaces = ['vio-app', 'vio-platform', 'vio-workers'];
 const accounts = [];
-for (const namespace of ['vio-app', 'vio-platform', 'vio-workers']) {
+for (const namespace of namespaces) {
   const { items } = JSON.parse(run(['-n', namespace, 'get', 'sa', '-o', 'json']));
   for (const account of items.filter(({ metadata }) => metadata.name !== 'default')) {
     assert.equal(account.automountServiceAccountToken, false);
     accounts.push([namespace, account.metadata.name]);
   }
 }
-assert.equal(accounts.length, 20);
+// The Gateway controller adds the approved waypoint account after bootstrap.
+assert.equal(
+  accounts.filter(([ns, sa]) => ns !== 'vio-platform' || sa !== 'opa-waypoint').length,
+  20,
+);
 
 const reviewerAccounts = ['vio-app/api-gateway', 'vio-platform/workload-identity-issuer'];
+const namespacedChecks = [
+  ['get', 'secrets'],
+  ['list', 'secrets'],
+  ['watch', 'secrets'],
+  ['get', 'pods'],
+  ['create', 'pods'],
+  ['create', 'pods', '--subresource=exec'],
+  ['create', 'jobs.batch'],
+  ['delete', 'jobs.batch'],
+  ['create', 'serviceaccounts', '--subresource=token'],
+  ['create', 'rolebindings.rbac.authorization.k8s.io'],
+  ['patch', 'roles.rbac.authorization.k8s.io'],
+];
+const clusterChecks = [
+  ['create', 'tokenreviews.authentication.k8s.io'],
+  ['create', 'clusterrolebindings.rbac.authorization.k8s.io'],
+  ['patch', 'clusterroles.rbac.authorization.k8s.io'],
+  ['*', '*'],
+];
+let decisions = 0;
 for (const [namespace, name] of accounts) {
   const identity = [
     `--as=system:serviceaccount:${namespace}:${name}`,
@@ -60,20 +86,12 @@ for (const [namespace, name] of accounts) {
     '--as-group=system:serviceaccounts',
     `--as-group=system:serviceaccounts:${namespace}`,
   ];
-  const checks = [['create', 'tokenreviews.authentication.k8s.io']];
-  if (reviewerAccounts.includes(`${namespace}/${name}`)) {
-    checks.push(
-      ['get', 'secrets'],
-      ['create', 'pods'],
-      ['create', 'pods', '--subresource=exec'],
-      ['create', 'jobs.batch'],
-      ['create', 'serviceaccounts', '--subresource=token'],
-      ['create', 'rolebindings.rbac.authorization.k8s.io'],
-      ['create', 'clusterrolebindings.rbac.authorization.k8s.io'],
-    );
-  }
-  for (const [verb, resource, ...options] of checks) {
-    const args = ['-n', namespace, ...identity, 'auth', 'can-i', verb, resource, ...options];
+  const checks = [
+    ...clusterChecks.map((check) => [namespace, ...check]),
+    ...namespaces.flatMap((target) => namespacedChecks.map((check) => [target, ...check])),
+  ];
+  for (const [target, verb, resource, ...options] of checks) {
+    const args = ['-n', target, ...identity, 'auth', 'can-i', verb, resource, ...options];
     const result = spawnSync('kubectl', ['--context', context, ...args], {
       encoding: 'utf8',
       timeout: 10_000,
@@ -83,13 +101,14 @@ for (const [namespace, name] of accounts) {
     assert.equal(
       result.stdout?.trim(),
       allowed ? 'yes' : 'no',
-      `${namespace}/${name}: ${checks.length} RBAC checks, ${verb} ${resource}`,
+      `${namespace}/${name} in ${target}: ${verb} ${resource} ${options.join(' ')}`,
     );
     assert.equal(result.status, allowed ? 0 : 1);
+    decisions++;
   }
 }
 console.log(
-  'RBAC checks passed for 20 workload identities, including forbidden reviewer operations.',
+  `RBAC: ${decisions} effective decisions passed for ${accounts.length} workloads across ${namespaces.length} Vio namespaces.`,
 );
 
 const podFor = (namespace, account, audiences, apiCredential) => {

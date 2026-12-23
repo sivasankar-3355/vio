@@ -35,9 +35,17 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 4.6.4 | Complete | Verified the OPA decision-only waypoint and backend transport restrictions on Kind, with a fail-closed issuer client ready for integration |
 | 4.6.5 | Verified on Kind fixtures | Private assignment bootstrap and scoped issuance verified. Live issuance requires authenticated audit ingestion |
 | 4.6.6 | Verified on Kind fixtures | Private sender review and current scope lookup, independent receiver decisions, and denial after assignment revocation |
+| 4.7 | Runtime acceptance blocked | Kind and local workload security regression suite. Live audit delivery and other unavailable runtime paths remain open |
 | Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
 
 Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synthetic integration criteria. Live credential issuance is gated on authenticated audit delivery. Module 4.6.6 meets its synthetic receiver criteria. Deployed key trust, live initiation and authenticated audit delivery remain gated.
+
+## Workload security verification
+
+- Added the [Module 4.7 runner and evidence matrix](docs/workload-security-testing.md) for `kind-security-lab`. Effective RBAC passed 777 checks for 21 ServiceAccounts. Both TokenReview callers verified audience-bound credentials, and Kubernetes rejected a still-unexpired credential after deletion of its bound Pod. The non-root issuer fixture read a temporary key at mode `0440`. The Pod and Secret were removed.
+- The consolidated Kind probes passed for the OPA waypoint and private listeners, including denied direct Pod access by unauthorized clients, denied OPA management requests, denial after assignment revocation, and request and scan correlation in audit events without credentials.
+- Strict OPA validation and 126 native tests passed, with 100% reported line coverage. Local MongoDB passed all 38 selected integration tests, including restricted collection permissions, scan assignment revocation and execution idempotency conflicts. Workspace checks passed. The repository-wide audit still reports 15 development entries, four high, and the production-only audit reports zero.
+- Authenticated audit delivery, deployed JWKS distribution, live initiation and the live Orchestrator-to-Tool Gateway path remain unavailable. The Vio lab has no Redis listener to exercise agent or worker isolation. Leave live issuance and protected operations disabled. Module 5 has not started.
 
 ## Receiving-service enforcement
 

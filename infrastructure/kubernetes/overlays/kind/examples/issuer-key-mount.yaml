@@ -18,7 +18,7 @@ spec:
       type: RuntimeDefault
   containers:
     - name: issuer-key-check
-      image: node:22.20.0-alpine3.21
+      image: docker.io/library/node:22.20.0-alpine3.21@sha256:f40aebdd0c1959821ab6d72daecafb2cd1d4c9a958e9952c1d71b84d4458f875
       imagePullPolicy: Never
       command:
         - node

@@ -32,8 +32,10 @@ trap 'exit 143' TERM
 node_modules/.bin/esbuild infrastructure/istio/receiving-mesh/probe.ts --tsconfig=tsconfig.base.json \
   --bundle --platform=node --format=cjs --outfile="$scratch/probe.cjs"
 for overlay in opa-mesh receiving-mesh; do
-  "${kube[@]}" apply --dry-run=server -k "infrastructure/istio/$overlay"
-  "${kube[@]}" apply -k "infrastructure/istio/$overlay"
+  if [[ ${VIO_VERIFY_DEPLOYED_ONLY:-0} != 1 ]]; then
+    "${kube[@]}" apply --dry-run=server -k "infrastructure/istio/$overlay"
+    "${kube[@]}" apply -k "infrastructure/istio/$overlay"
+  fi
 done
 "${kube[@]}" -n vio-platform rollout status deploy/vio-opa --timeout=60s
 pod() {
@@ -53,6 +55,7 @@ $(if [[ $name == issuer ]]; then printf '%s\n' "    vio.dev/bootstrap-review: 'e
 spec:
   serviceAccountName: $account
   automountServiceAccountToken: false
+  activeDeadlineSeconds: 480
   enableServiceLinks: false
   terminationGracePeriodSeconds: 1
   securityContext:

@@ -33,8 +33,10 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 node_modules/.bin/esbuild infrastructure/istio/assignment-mesh/probe.ts --tsconfig=tsconfig.base.json --bundle --platform=node --format=cjs --outfile="$scratch/probe.cjs"
-"${kube[@]}" apply --dry-run=server -k infrastructure/istio/assignment-mesh
-"${kube[@]}" apply -k infrastructure/istio/assignment-mesh
+if [[ ${VIO_VERIFY_DEPLOYED_ONLY:-0} != 1 ]]; then
+  "${kube[@]}" apply --dry-run=server -k infrastructure/istio/assignment-mesh
+  "${kube[@]}" apply -k infrastructure/istio/assignment-mesh
+fi
 
 pod() {
   local ns=$1 name=$2 account=$3 workload=$4 mode=$5 reviewer=$6 projections=$7 private=$8
@@ -52,6 +54,7 @@ metadata:
 spec:
   serviceAccountName: $account
   automountServiceAccountToken: false
+  activeDeadlineSeconds: 480
   enableServiceLinks: false
   terminationGracePeriodSeconds: 1
   securityContext:
