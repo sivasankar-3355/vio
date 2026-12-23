@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
@@ -17,6 +17,7 @@ import { checkOperationScope, createWorkloadAuthentication } from '../src/auth/m
 import type { evaluateOperation, readOperationAuthority } from '../src/auth/operation-authority';
 import { createOperationReceiver } from '../src/auth/operation-receiver';
 import { createOperationTokenVerifier, extractBearerToken } from '../src/auth/operation-token';
+import { createExecutionSubmission } from '../src/execution-submission';
 import {
   createLocalVerificationKeys,
   createRemoteVerificationKeys,
@@ -515,8 +516,9 @@ describe('operation receiver with independent live authority', () => {
     evaluate: typeof evaluateOperation,
     body: unknown = { ...operation, idempotencyKey: 'fixture-retry' },
     record = vi.fn<Parameters<typeof createOperationReceiver>[1]>().mockResolvedValue(undefined),
+    submit?: ReturnType<typeof createExecutionSubmission>,
   ) {
-    const handler = createOperationReceiver(verify, record, read, evaluate);
+    const handler = createOperationReceiver(verify, record, read, evaluate, submit);
     const app = express();
     app.post('/', handler.authenticate, express.json({ limit: '1kb' }), handler.authorize);
     const server = app.listen(0, '127.0.0.1');
@@ -607,5 +609,118 @@ describe('operation receiver with independent live authority', () => {
       .fn<Parameters<typeof createOperationReceiver>[1]>()
       .mockRejectedValue(new Error('Audit unavailable'));
     expect(await receive(credential, read, evaluate, undefined, audit)).toBe(503);
+  });
+
+  it('requires current authority, OPA and audit before creating or publishing a grant', async () => {
+    const token = await sign();
+    const executionId = randomUUID();
+    const writes: string[] = [];
+    const persist = vi.fn(async (_input: unknown) => {
+      writes.push('grant');
+      return {
+        executionId,
+        scanId,
+        action: 'sast',
+        workerType: 'sast',
+        repository: current.repository,
+        requestingWorkload: current.workloadId,
+        authorizedAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+        idempotencyKey: 'fixture-retry',
+      } as const;
+    });
+    const publish = vi.fn(async (_id: string) => {
+      writes.push('publish');
+    });
+    const submit = createExecutionSubmission(
+      { recordApproved: persist },
+      publish,
+      new Set(['sast']),
+    );
+    const audit = vi
+      .fn<Parameters<typeof createOperationReceiver>[1]>()
+      .mockImplementation(async () => {
+        writes.push('audit');
+      });
+    const body = { ...operation, idempotencyKey: 'fixture-retry' };
+    const read = async () => response();
+    const allow = async () => 'allowed' as const;
+    expect(
+      await receive(token, async () => ({ outcome: 'denied' }), allow, body, audit, submit),
+    ).toBe(403);
+    expect(await receive(token, read, async () => 'unavailable', body, audit, submit)).toBe(503);
+    expect(await receive(token, read, async () => 'denied', body, audit, submit)).toBe(403);
+    for (const invalid of [
+      { ...body, command: 'synthetic' },
+      { ...body, image: 'synthetic' },
+      { ...body, action: 'unknown' },
+    ])
+      expect(await receive(token, read, allow, invalid, audit, submit)).toBe(400);
+    expect(
+      await receive(
+        token,
+        async () => response({ snapshot: undefined }),
+        allow,
+        body,
+        audit,
+        submit,
+      ),
+    ).toBe(403);
+    expect(
+      await receive(
+        token,
+        read,
+        allow,
+        { ...body, target: { ...scannerTarget, repositoryUrl: 'https://github.com/test/other' } },
+        audit,
+        submit,
+      ),
+    ).toBe(403);
+    expect(
+      await receive(token, read, allow, { ...body, scanId: randomUUID() }, audit, submit),
+    ).toBe(403);
+    audit.mockRejectedValueOnce(new Error('offline'));
+    expect(await receive(token, read, allow, body, audit, submit)).toBe(503);
+    expect(persist).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+
+    writes.length = 0;
+    expect(await receive(token, read, allow, body, audit, submit)).toBe(202);
+    expect(writes).toEqual(['audit', 'grant', 'publish']);
+    expect(publish.mock.calls).toEqual([[executionId]]);
+    expect(persist.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          scanId,
+          requestingWorkload: 'orchestrator',
+          approval: {
+            assignmentId,
+            requestHash: createHash('sha256')
+              .update(
+                JSON.stringify([
+                  scanId,
+                  assignmentId,
+                  'orchestrator',
+                  'sast',
+                  target.repositoryUrl,
+                  scannerTarget.snapshot.commitSha,
+                  scannerTarget.snapshot.artifactId,
+                ]),
+              )
+              .digest('hex'),
+            decisionRequestId: audit.mock.lastCall?.[0].correlation?.requestId,
+          },
+        }),
+      ],
+    ]);
+    expect(JSON.stringify(persist.mock.calls)).not.toContain(token);
+
+    publish.mockRejectedValueOnce(new Error('synthetic Redis failure'));
+    expect(await receive(token, read, allow, body, audit, submit)).toBe(503);
+    expect(audit.mock.lastCall?.[0]).toMatchObject({
+      executionId,
+      decision: 'DENY',
+      reasonCode: 'INVALID_STATE',
+    });
   });
 });

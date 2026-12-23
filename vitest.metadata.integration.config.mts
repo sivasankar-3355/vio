@@ -8,6 +8,7 @@ export default defineConfig({
     alias: {
       ...offlineConfig.resolve?.alias,
       '@vio/database': fileURLToPath(new URL('./libs/database/src/index.ts', import.meta.url)),
+      '@vio/queue': fileURLToPath(new URL('./libs/queue/src/index.ts', import.meta.url)),
       '@vio/repository-utils': fileURLToPath(
         new URL('./libs/repository-utils/src/index.ts', import.meta.url),
       ),

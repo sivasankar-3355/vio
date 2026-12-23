@@ -79,3 +79,19 @@ test_initiation_denials[name] if {
 	}
 	decide("api", invalid) == common.denied
 }
+
+dispatcher_scope := change(change(operation_scope, "/identity/workloadId", "worker-dispatcher"), "/request/path", sprintf("/internal/v1/scans/%s/execution/scope", [scan_id]))
+
+test_dispatcher_scope if {
+	decide("api", dispatcher_scope) == common.allowed
+}
+
+test_dispatcher_scope_isolation[name] if {
+	some name, invalid in {
+		"dispatcher_cannot_read_tool_scope": change(dispatcher_scope, "/request/path", operation_scope.request.path),
+		"dispatcher_cannot_verify_proof": change(dispatcher_scope, "/request/path", api.request.path),
+		"tool_cannot_read_dispatcher_scope": change(dispatcher_scope, "/identity/workloadId", "tool-gateway"),
+		"wrong_audience": change(dispatcher_scope, "/identity/audience", "vio-workload-identity-issuer"),
+	}
+	decide("api", invalid) == common.denied
+}

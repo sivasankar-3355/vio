@@ -118,6 +118,12 @@ export interface ExecutionAuthorization extends ApprovedOperationReference {
   readonly authorizedAt: Date;
   readonly expiresAt: Date;
   readonly idempotencyKey: string;
+  /** Present on grants submitted through the assignment-aware operation receiver. */
+  readonly approval?: Readonly<{
+    assignmentId: string;
+    requestHash: string;
+    decisionRequestId: string;
+  }>;
 }
 
 export const EXECUTION_STATUSES = Object.freeze([
@@ -144,12 +150,14 @@ export interface WorkerJobReference {
   readonly namespace: string;
   readonly name: string;
   readonly uid: string;
+  readonly podUid?: string;
 }
 
 export interface ExecutionState extends ApprovedOperationReference {
   readonly status: ExecutionStatus;
   readonly attemptCount: number;
   readonly claimedAt?: Date;
+  readonly deadlineAt?: Date;
   readonly job?: WorkerJobReference;
   readonly startedAt?: Date;
   readonly completedAt?: Date;
@@ -311,3 +319,29 @@ export * from './memory';
 export * from './internal-scan-api';
 export * from './workload-token';
 export * from './scan-assignment';
+
+export const WORKER_SERVICE_ACCOUNTS = Object.freeze({
+  'repository-checkout': 'repository-checkout-worker',
+  sast: 'sast-worker',
+  sca: 'sca-worker',
+  secrets: 'secrets-worker',
+  'api-security': 'api-security-worker',
+  container: 'container-worker',
+  iac: 'iac-worker',
+  'ai-security': 'ai-security-worker',
+} satisfies Record<WorkerId, WorkloadIdentity>);
+
+export interface WorkerExecutionBinding extends ApprovedOperationReference {
+  readonly scanId: ScanId;
+  readonly attempt: number;
+  readonly serviceAccount: WorkloadIdentity;
+  readonly jobUid: string;
+  readonly podUid: string;
+}
+
+/** Current execution facts obtained independently by trusted service code. */
+export interface ActiveWorkerExecution extends WorkerExecutionBinding {
+  readonly action: ScanActionId;
+  readonly expiresAt: string;
+  readonly snapshot?: SnapshotReference;
+}

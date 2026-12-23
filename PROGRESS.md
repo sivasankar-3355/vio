@@ -36,7 +36,11 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 4.6.5 | Verified on Kind fixtures | Private assignment bootstrap and scoped issuance verified. Live issuance requires authenticated audit ingestion |
 | 4.6.6 | Verified on Kind fixtures | Private sender review and current scope lookup, independent receiver decisions, and denial after assignment revocation |
 | 4.7 | Runtime acceptance blocked | Kind and local workload security regression suite. Live audit delivery and other unavailable runtime paths remain open |
-| Remaining 4–17 | Pending | Scan-scoped workload authorization through end-to-end security testing and threat model validation |
+| 5 implementation | Verified with isolated fixtures | Immutable grants, idempotent BullMQ publishing and request-driven recovery |
+| 5 runtime acceptance | Pending | Module 4.7 runtime gates and live Dispatcher integration |
+| 6 implementation | Verified with isolated fixtures and server-side dry runs | Dispatcher-only scope checks, atomic claims, hardened Job candidates and worker identity binding |
+| 6 runtime acceptance | Pending | No live queue consumption, worker Jobs or worker credential issuance |
+| 7–17 | Pending | Repository checkout through end-to-end security testing and threat model validation |
 
 Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synthetic integration criteria. Live credential issuance is gated on authenticated audit delivery. Module 4.6.6 meets its synthetic receiver criteria. Deployed key trust, live initiation and authenticated audit delivery remain gated.
 
@@ -45,7 +49,23 @@ Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synth
 - Added the [Module 4.7 runner and evidence matrix](docs/workload-security-testing.md) for `kind-security-lab`. Effective RBAC passed 777 checks for 21 ServiceAccounts. Both TokenReview callers verified audience-bound credentials, and Kubernetes rejected a still-unexpired credential after deletion of its bound Pod. The non-root issuer fixture read a temporary key at mode `0440`. The Pod and Secret were removed.
 - The consolidated Kind probes passed for the OPA waypoint and private listeners, including denied direct Pod access by unauthorized clients, denied OPA management requests, denial after assignment revocation, and request and scan correlation in audit events without credentials.
 - Strict OPA validation and 126 native tests passed, with 100% reported line coverage. Local MongoDB passed all 38 selected integration tests, including restricted collection permissions, scan assignment revocation and execution idempotency conflicts. Workspace checks passed. The repository-wide audit still reports 15 development entries, four high, and the production-only audit reports zero.
-- Authenticated audit delivery, deployed JWKS distribution, live initiation and the live Orchestrator-to-Tool Gateway path remain unavailable. The Vio lab has no Redis listener to exercise agent or worker isolation. Leave live issuance and protected operations disabled. Module 5 has not started.
+- Authenticated audit delivery, deployed JWKS distribution, live initiation and the live Orchestrator-to-Tool Gateway path remain unavailable. The Vio lab has no Redis listener to exercise agent or worker isolation. Leave live issuance and protected operations disabled. Module 5 implementation has separate fixture approval.
+- Module 4.7 runtime acceptance remains pending until authenticated audit delivery, live receiver enforcement and Redis isolation have each been verified.
+
+## Tool Gateway execution submission
+
+- Implemented fixture-only submission behind the existing JWT, current assignment, OPA and audit checks. The Tool Gateway journals an immutable grant before enqueueing only its UUID. The existing idempotency index and matching assignment and request hash preserve the original grant and dispatch expiry. No new route, service, collection, role, network policy or infrastructure deployment was added.
+- The isolated MongoDB and Redis run passed 30 tests, including the compatible validator upgrade, rejected MongoDB writes under restricted roles, concurrent recovery from Redis rejecting publication, recovery after a lost enqueue acknowledgement, expired grant rejection and Redis ACL isolation from the results queue and admin operations. The existing standalone execution and metadata MongoDB suites passed four and six tests respectively.
+- Workspace verification passed formatting, lint, type checking, builds, seven Nx test tasks and 239 standalone tests. The receiver tests verified audit acknowledgement before grant creation and zero writes or queue calls on denial.
+- Recovery uses a fresh authorization check and the same request key while the recorded grant remains valid. The Dispatcher must independently verify and claim execution state before creating a Job. Scheduled reconciliation, deployed admission limits and runtime Redis isolation are pending. Live credential issuance, protected execution requests and dispatch remain disabled.
+- Pinned BullMQ 6.9.1 and its ioredis 5.11.1 driver. The production dependency audit reported zero advisories. The full audit still reports 15 development entries, including four high entries documented in the existing dependency review.
+
+## Worker Dispatcher
+
+- Implemented the approved Dispatcher-only scope app and OPA rule. TokenReview checks the exact Dispatcher ServiceAccount and `vio-api-gateway` audience. The response is limited to current scan, assignment and requested operation scope. Existing Tool Gateway access retains a separate policy and listener. The Dispatcher overlay passed server-side dry run and stays inactive.
+- Implemented a restricted immutable-grant reader, current-scope checks before and after the atomic claim, deterministic no-op Job templates, and conditional recording of trusted Job and Pod UIDs. Duplicate messages cannot create another claim. The issuer fixture rejects an unrelated Pod even when the ServiceAccount matches. The snapshot access fixture requires current execution binding and matching scan, commit and artifact ownership. The Orchestrator assignment secret remains outside the worker path.
+- Verified the root workspace checks, 131 native OPA tests and 31 isolated MongoDB and Redis integration tests. Kind admitted eight Job definitions by server-side dry run and denied a privileged Pod through restricted Pod Security Admission. Fixture tests denied expired grants, revoked assignments, unauthorized worker identities, unsafe Jobs and foreign Pod owner UIDs. The production audit had zero advisories. The full audit still reports 15 development entries, four high.
+- Runtime acceptance remains pending. The Dispatcher still cannot create Jobs on Kind. No worker Jobs, Pods or private Dispatcher Service were created. Live queue consumption, worker credentials and result access remain disabled while the approved runtime gates are open. Future checks include authenticated audit delivery, live receiver enforcement, Redis isolation, worker admission and network confinement, trusted normalized Kubernetes observations, ambiguous create recovery and terminal cleanup. No existing MongoDB volume data or deployment configuration was migrated.
 
 ## Receiving-service enforcement
 

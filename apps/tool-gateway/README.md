@@ -4,7 +4,7 @@ Authenticates workloads and validates agent-initiated A2A and operation requests
 
 ## Execution authorization persistence
 
-Module 2.3 defines the Tool Gateway's insert-only `vio.execution_authorizations` repository. It uses an explicitly supplied connection and generates a lowercase UUID v4 stored as MongoDB's `_id` and exposed as `executionId`. Each record includes `scanId`, `action`, `workerType`, canonical `repository`, optional `snapshot` (`commitSha` and `artifactId`), `requestingWorkload`, `authorizedAt`, `expiresAt`, and `idempotencyKey`. Policy-decision correlation metadata is deferred until there is an approved contract.
+Module 2.3 defines the Tool Gateway's insert-only `vio.execution_authorizations` repository. It uses an explicitly supplied connection and generates a lowercase UUID v4 stored as MongoDB's `_id` and exposed as `executionId`. Each record includes `scanId`, `action`, `workerType`, canonical `repository`, optional `snapshot` (`commitSha` and `artifactId`), `requestingWorkload`, `authorizedAt`, `expiresAt`, and `idempotencyKey`. Module 5 adds optional approval metadata to this schema so earlier records remain readable.
 
 The repository validates strict input shape, canonical GitHub repository identity, the registered one-to-one action/worker mapping, and expiry later than authorization time. Checkout has no snapshot. A scanner requires the verified snapshot reference. These are structural checks. The future trusted caller of `recordApproved` must first authenticate the workload, load and verify authoritative scan scope and state, obtain the OPA decision, and derive the stored identity, scope, snapshot and approval times from trusted data. The repository cannot establish that a workload identity or snapshot is genuine.
 
@@ -18,7 +18,7 @@ The unique compound index on `(scanId, idempotencyKey)` also supports lookup by 
 4. The Worker Dispatcher retrieves and independently verifies the approval, expiry, relevant scan state, scope, and worker parameters.
 5. The Dispatcher creates or retrieves execution state, claims it, and launches the registered Job.
 
-MongoDB persistence and BullMQ publishing are separate writes. Future recovery must reconcile approvals left unpublished and references left undispatched while rechecking expiry and scope. The [Worker Dispatcher README](../worker-dispatcher/README.md) describes the Job-side recovery boundary. This module adds no runnable Gateway or queue producer.
+MongoDB persistence and BullMQ publishing are separate writes. Module 5 adds an unmounted producer and request-driven recovery. The [Worker Dispatcher README](../worker-dispatcher/README.md) describes the future Job-side recovery boundary.
 
 ## Operation JWT verification
 
@@ -77,3 +77,17 @@ The receiver distinguishes invalid credentials, out-of-scope requests and
 unavailable dependencies. It requires an audit acknowledgement and never
 includes a raw token in audit metadata. Deployed JWKS distribution and
 authenticated audit delivery are pending. See the [Kind receiver guide](../../infrastructure/istio/receiving-mesh/README.md).
+
+## Module 5 execution submission
+
+The unmounted operation receiver can now compose the existing JWT, current assignment, OPA and audit checks with execution submission. The test receiver uses strict JSON with a 1 KiB limit. Its body contains only `scanId`, `action`, `target` and `idempotencyKey`. The server derives the worker from the registered action and builds the grant from authoritative scope. Checkout uses the canonical GitHub URL during INITIALIZING. Scanner requests use the current commit and artifact during RUNNING. The test supplies worker availability through trusted composition. Terraform stays unavailable until trusted inventory can reach the existing OPA policy.
+
+An acknowledged authorization audit precedes the journaled MongoDB insert. The immutable `approval` group stores the authoritative assignment ID, a SHA-256 hash of the ordered scan, assignment, workload, action, canonical repository and snapshot fields, and the request ID of the authorization audit event. The hash describes the operation and contains no credential material. Historical grants without the group remain readable and cannot be adopted by a new submission. The existing unique `(scanId, idempotencyKey)` index still selects one logical execution. The first grant retains its metadata and expiry on every retry. A changed operation or assignment under the same key returns 409.
+
+The dispatch window is up to 120 seconds, capped by assignment expiry and independent of the JWT lifetime and future Job runtime deadline. The credential must still be valid at request authorization and before enqueue. The submission component permits four concurrent grants or publishes per process. The fixture has no distributed admission quota or live queue depth policy.
+
+The queue accepts only `{"executionId":"<uuid>"}`, using that UUID as the BullMQ job ID. The receiver returns 202 with `executionId` and `status: ACCEPTED` after Redis acknowledges the add. A 503 after grant persistence means publication failed or its acknowledgement was lost. The sanitized failure audit uses the same request ID, the execution ID and `INVALID_STATE`. To recover, submit the original operation and key with a valid credential. The receiver repeats current authorization and audit, reloads the same grant through the unique key and adds the same job ID while the grant is unexpired. Expired grants return 409. Revoked assignments and terminal scans fail the current authority checks before any retry reaches MongoDB or Redis.
+
+Recovery is request-driven. If a caller never retries, its grant expires. Scheduled reconciliation and independently claiming and rechecking work before creating Jobs belong to the Dispatcher. Queue deduplication applies while Redis retains the job. The existing atomic Dispatcher state claim remains necessary after job eviction or Redis data loss. There is no cross-system exactly-once guarantee.
+
+Run the fixture using `bash infrastructure/docker/redis/verify-execution-queue.sh` with the authenticated local MongoDB container running. It provisions a disposable MongoDB database and restricted identities, and starts and removes an authenticated loopback-only Redis container. No route, producer, consumer, worker or new infrastructure is deployed by the module. Live receiver enforcement, authenticated audit delivery and Redis isolation on Kind remain acceptance gates.

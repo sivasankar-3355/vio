@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
-import { previousScanValidator, validators } from './database-validators.mjs';
+import {
+  previousExecutionAuthorizationValidator,
+  previousScanValidator,
+  previousExecutionStateValidator,
+  validators,
+} from './database-validators.mjs';
 
 const index = (name, key, options = {}) => ({ name, key, ...options });
 const partial = (field) => ({ partialFilterExpression: { [field]: { $exists: true } } });
@@ -124,11 +129,15 @@ export async function provisionDatabase(db, apiAccount) {
       );
     }
     const hasValidator = Object.keys(options.validator ?? {}).length > 0;
-    const upgradeScanValidator =
-      name === 'scans' && isDeepStrictEqual(options.validator, previousScanValidator);
+    const upgradeValidator =
+      (name === 'execution_states' &&
+        isDeepStrictEqual(options.validator, previousExecutionStateValidator)) ||
+      (name === 'scans' && isDeepStrictEqual(options.validator, previousScanValidator)) ||
+      (name === 'execution_authorizations' &&
+        isDeepStrictEqual(options.validator, previousExecutionAuthorizationValidator));
     if (
       hasValidator &&
-      ((!upgradeScanValidator && !isDeepStrictEqual(options.validator, validator)) ||
+      ((!upgradeValidator && !isDeepStrictEqual(options.validator, validator)) ||
         (options.validationLevel ?? 'strict') !== 'strict' ||
         (options.validationAction ?? 'error') !== 'error')
     ) {
@@ -166,7 +175,7 @@ export async function provisionDatabase(db, apiAccount) {
       else missing.push(expected);
     }
     if (missing.length) plan.push(() => collection.createIndexes(missing, operationLimit));
-    if (!hasValidator || upgradeScanValidator)
+    if (!hasValidator || upgradeValidator)
       plan.push(() =>
         db.command({ collMod: name, validator, ...strictValidation, ...operationLimit }),
       );

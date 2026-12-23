@@ -7,6 +7,7 @@ import {
 } from '@vio/shared-types';
 import { mongo, Schema, type Connection } from 'mongoose';
 import { z } from 'zod';
+import { attemptNumber, workerJobName, workerNamespace } from '../worker-jobs';
 
 const transitions: Readonly<Record<ExecutionStatus, readonly ExecutionStatus[]>> = {
   QUEUED: ['DISPATCHING', 'FAILED', 'TIMED_OUT', 'CANCELLED'],
@@ -40,6 +41,7 @@ const jobSchema = new Schema(
     namespace: { type: String, required: true, maxlength: 63 },
     name: { type: String, required: true, maxlength: 253 },
     uid: { type: String, required: true, maxlength: 128 },
+    podUid: { type: String, validate: (value: string) => z.uuidv4().safeParse(value).success },
   },
   { _id: false, strict: 'throw' },
 );
@@ -55,6 +57,7 @@ const schema = new Schema<StateDocument>(
     status: { type: String, enum: EXECUTION_STATUSES, required: true },
     attemptCount: { type: Number, min: 0, required: true, validate: Number.isSafeInteger },
     claimedAt: Date,
+    deadlineAt: Date,
     job: jobSchema,
     startedAt: Date,
     completedAt: Date,
@@ -102,6 +105,80 @@ export function createExecutionStateRepository(connection: Connection) {
     : connection.model<StateDocument>('ExecutionState', schema);
 
   return {
+    async recordCreatedJob(
+      executionId: ExecutionId,
+      attempt: number,
+      input: unknown,
+      deadlineAt: Date,
+    ) {
+      const id = checkedId(executionId);
+      const job = z
+        .strictObject({
+          namespace: z.literal(workerNamespace),
+          name: z.literal(workerJobName(id, attemptNumber.parse(attempt))),
+          uid: z.uuid(),
+        })
+        .parse(input);
+      const deadline = z.date().parse(deadlineAt);
+      const state = await query(() =>
+        model
+          .findOneAndUpdate(
+            {
+              _id: id,
+              status: 'DISPATCHING',
+              attemptCount: attempt,
+              job: { $exists: false },
+              $expr: { $lt: ['$$NOW', deadline] },
+            },
+            { $set: { job, deadlineAt: deadline }, $currentDate: { updatedAt: true } },
+            { returnDocument: 'after', runValidators: true },
+          )
+          .lean()
+          .exec(),
+      );
+      return Boolean(state);
+    },
+    async recordObservedWorker(
+      executionId: ExecutionId,
+      attempt: number,
+      input: unknown,
+      deadlineAt: Date,
+    ) {
+      const id = checkedId(executionId);
+      const job = z
+        .strictObject({
+          namespace: z.literal(workerNamespace),
+          name: z.literal(workerJobName(id, attemptNumber.parse(attempt))),
+          uid: z.uuid(),
+          podUid: z.uuidv4(),
+        })
+        .parse(input);
+      const deadline = z.date().parse(deadlineAt);
+      const state = await query(() =>
+        model
+          .findOneAndUpdate(
+            {
+              _id: id,
+              status: 'DISPATCHING',
+              attemptCount: attempt,
+              'job.uid': job.uid,
+              'job.name': job.name,
+              'job.namespace': job.namespace,
+              'job.podUid': { $exists: false },
+              deadlineAt: { $gte: deadline },
+              $expr: { $lt: ['$$NOW', deadline] },
+            },
+            {
+              $set: { 'job.podUid': job.podUid, deadlineAt: deadline, status: 'RUNNING' },
+              $currentDate: { startedAt: true, updatedAt: true },
+            },
+            { returnDocument: 'after', runValidators: true },
+          )
+          .lean()
+          .exec(),
+      );
+      return Boolean(state);
+    },
     async findById(executionId: ExecutionId): Promise<ExecutionState | null> {
       const id = checkedId(executionId);
       const existing = await query(() => model.findById(id).lean().exec());

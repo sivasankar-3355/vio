@@ -114,3 +114,7 @@ export function createIssuerBootstrapVerifier(reviewToken = review) {
 export function createToolGatewayBootstrapVerifier(reviewToken = review) {
   return createVerifier('tool-gateway', reviewToken);
 }
+
+export function createDispatcherBootstrapVerifier(reviewToken = review) {
+  return createVerifier('worker-dispatcher', reviewToken);
+}

@@ -281,6 +281,10 @@ flowchart TD
 
 ### Authorized worker execution
 
+The approved Dispatcher scope boundary is a dedicated private API Gateway route. The Gateway uses TokenReview to authenticate the Dispatcher ServiceAccount for the Gateway audience, then requires an independent OPA API allow. The Dispatcher independently reads the immutable execution grant and checks current scope. The Tool Gateway scope boundary remains separately authorized.
+
+Worker credential eligibility binds the active execution, scan and attempt to the registered worker ServiceAccount, trusted Job UID and owning Pod UID. The Dispatcher records those UIDs from trusted Kubernetes observations. The Issuer checks the projected worker token through TokenReview and compares its authenticated Pod UID with the recorded binding. Receiving services independently check current execution and artifact ownership. Worker bootstrap does not transfer the Orchestrator assignment credential. Module 6 verifies these boundaries in isolated fixtures. Live dispatch and worker credential issuance remain gated.
+
 The execution queue and results queue share Redis and BullMQ infrastructure. The Tool Gateway alone produces execution messages, and the Worker Dispatcher consumes them. Finding Processing alone produces and consumes results messages through its collection and processing modules. Execution messages carry approved execution record references. Results messages carry validated artifact or result references.
 
 Queue membership conveys no authorization. Before launching a Job, the Dispatcher independently verifies the authoritative approval record, job identity, current scan scope, authorization expiry, relevant lifecycle state and arguments. Use unique job identifiers, idempotent processing, bounded retries, timeouts and reconciliation. Keep repository contents, large scanner outputs, signing keys and bearer tokens out of queue messages. Agents and workers receive no direct queue publishing credentials.

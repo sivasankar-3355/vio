@@ -37,6 +37,21 @@ decision := common.allowed if {
 	common.permitted("api", identity.workloadId, "POST /internal/v1/scans/:scanId/assignment/scope", req.destination, identity.audience)
 }
 
+# The Dispatcher still reads and verifies the immutable grant independently.
+decision := common.allowed if {
+	ctx := common.context("api")
+	common.shape(ctx, {"identity", "request"}, set())
+	identity := ctx.identity
+	req := ctx.request
+	common.shape(identity, {"kind", "workloadId", "audience"}, set())
+	identity.kind == "kubernetes-tokenreview"
+	common.shape(req, {"destination", "method", "path", "scanId"}, set())
+	common.uuid(req.scanId)
+	req.method == "POST"
+	req.path == sprintf("/internal/v1/scans/%s/execution/scope", [req.scanId])
+	common.permitted("api", identity.workloadId, "POST /internal/v1/scans/:scanId/execution/scope", req.destination, identity.audience)
+}
+
 # For the Orchestrator's initiation PEP after independent current assignment
 # verification. A validated Gateway bearer by itself cannot satisfy this rule.
 decision := common.allowed if {

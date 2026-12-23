@@ -70,7 +70,7 @@ Start the API from the root with `npx nx serve api`, then check `curl -i http://
 
 ## Module 2.3 execution collections
 
-The same provisioning command prepares the insert-only approvals and separate Dispatcher execution states. See the [database role and index inventory](../../../docs/database-security.md#ownership-and-effective-access).
+The same provisioning command prepares the insert-only approvals and separate Dispatcher execution states. It can upgrade the exact prior execution grant validator to accept the optional Module 5 approval group after checking existing records. This needs no backfill, new indexes or role changes. The Module 5 integration fixture performs the upgrade only in its disposable database. See the [database role and index inventory](../../../docs/database-security.md#ownership-and-effective-access).
 
 ## Finding and remediation provisioning
 

@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: {
     alias: {
+      '@vio/queue': fileURLToPath(new URL('./libs/queue/src/index.ts', import.meta.url)),
       '@vio/shared-types': fileURLToPath(
         new URL('./libs/shared-types/src/index.ts', import.meta.url),
       ),

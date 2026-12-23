@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { Queue } from 'bullmq';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import { connectDatabase } from '@vio/database';
+import { createExecutionQueue } from '@vio/queue';
 import { SCAN_ACTION_IDS } from '@vio/shared-types';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { parseEnvironment } from '../../../apps/api/src/config/env';
@@ -10,13 +12,22 @@ import { createLogger } from '../../../apps/api/src/config/logger';
 import { createScanAssignmentService } from '../../../apps/api/src/scans/assignment-service';
 import { createScanRepository } from '../../../apps/api/src/scans/scan-repository';
 import { startGateway } from '../../../apps/api/src/server';
+import { createExecutionSubmission } from '../../../apps/tool-gateway/src/execution-submission';
+import { createExecutionAuthorizationRepository } from '../../../apps/tool-gateway/src/persistence/execution-authorizations';
+import { createDispatchGrantReader } from '../../../apps/worker-dispatcher/src/persistence/dispatch-grants';
+import { createExecutionStateRepository } from '../../../apps/worker-dispatcher/src/persistence/execution-states';
 import { artifactFixtures } from '../../../apps/finding-processing/test/artifact-fixtures';
 import {
   findingFixture,
   recommendationFixture,
 } from '../../../apps/finding-processing/test/fixtures';
 import { provisionDatabase, roles } from './database-provisioning.mjs';
-import { previousScanValidator, validators } from './database-validators.mjs';
+import {
+  previousExecutionAuthorizationValidator,
+  previousScanValidator,
+  previousExecutionStateValidator,
+  validators,
+} from './database-validators.mjs';
 
 const databaseName = 'vio_test_database_' + randomBytes(10).toString('hex');
 const adminClients = [];
@@ -747,6 +758,173 @@ it('upgrades the exact previous validator, retaining old records, indexes and ru
   expect(actual.options.validator).toEqual(validators.scans);
 });
 
+it('upgrades the execution grant validator without rewriting legacy approvals', async () => {
+  const name = 'execution_authorizations';
+  const legacy = {
+    ...fixtures.execution_authorizations[1],
+    _id: randomUUID(),
+    idempotencyKey: 'legacy-grant',
+  };
+  await admin.command({ collMod: name, validator: previousExecutionAuthorizationValidator });
+  await collection(toolRole, name).insertOne(legacy);
+  await provisionDatabase(admin);
+  await provisionDatabase(admin);
+  expect(await collection(toolRole, name).findOne({ _id: legacy._id })).toEqual(legacy);
+  await expect(
+    collection(toolRole, name).insertOne({
+      ...legacy,
+      _id: randomUUID(),
+      idempotencyKey: 'bad-grant',
+      approval: { assignmentId: 'invalid' },
+    }),
+  ).rejects.toMatchObject({ code: 121 });
+});
+
+it.runIf(Boolean(process.env.VIO_TEST_REDIS_PORT))(
+  'recovers durable grants through real BullMQ and a restricted Redis producer',
+  async () => {
+    const port = Number(process.env.VIO_TEST_REDIS_PORT);
+    const host = '127.0.0.1';
+    const producerOptions = {
+      host,
+      port,
+      username: 'producer',
+      password: process.env.VIO_TEST_REDIS_PRODUCER,
+    };
+    const adminQueue = new Queue('execution', {
+      prefix: 'vio',
+      connection: {
+        host,
+        port,
+        password: process.env.VIO_TEST_REDIS_ADMIN,
+        enableOfflineQueue: false,
+        connectTimeout: 2000,
+        commandTimeout: 2000,
+        maxRetriesPerRequest: 0,
+      },
+      skipMetasUpdate: true,
+    });
+    adminQueue.on('error', () => {
+      // The command assertions report fixture failures without printing connection errors.
+    });
+    const queue = createExecutionQueue(producerOptions);
+    const restricted = new Queue('execution', {
+      prefix: 'vio',
+      connection: {
+        ...producerOptions,
+        connectTimeout: 2000,
+        commandTimeout: 2000,
+        maxRetriesPerRequest: 0,
+      },
+      skipMetasUpdate: true,
+    });
+    restricted.on('error', () => {
+      // The command assertions report fixture failures without printing connection errors.
+    });
+    const connection = mongoose
+      .createConnection()
+      .setClient(dbByRole.get(toolRole).client)
+      .useDb(databaseName);
+    const store = createExecutionAuthorizationRepository(connection);
+    const grants = collection(toolRole, 'execution_authorizations');
+    const current = {
+      scanId: randomUUID(),
+      repository,
+      assignmentId: randomUUID(),
+      status: 'INITIALIZING',
+      workloadId: 'orchestrator',
+      allowedActions: ['repository-checkout'],
+      assignmentExpiresAt: new Date(Date.now() + 300_000).toISOString(),
+    };
+    const context = {
+      current,
+      action: 'repository-checkout',
+      idempotencyKey: 'first',
+      decisionRequestId: randomUUID(),
+      credentialExpiresAt: Math.floor(Date.now() / 1000) + 60,
+    };
+    const workers = new Set(['repository-checkout']);
+    const submit = createExecutionSubmission(store, queue.publish, workers);
+    try {
+      const client = await adminQueue.getBackend().client;
+      const restrictedClient = await restricted.getBackend().client;
+      // Redis refuses the actual enqueue command while MongoDB still accepts the grant.
+      await client.acl('SETUSER', 'producer', '-eval', '-evalsha');
+      const failed = await submit(context);
+      expect(failed.outcome).toBe('publish-failed');
+      expect(await adminQueue.getJob(failed.executionId)).toBeUndefined();
+      const stored = await store.findById(failed.executionId);
+      expect(stored).toMatchObject({
+        scanId: current.scanId,
+        approval: {
+          assignmentId: current.assignmentId,
+          decisionRequestId: context.decisionRequestId,
+        },
+      });
+      expect(+stored.expiresAt - Date.now()).toBeGreaterThan(60_000);
+      await client.acl('SETUSER', 'producer', '+eval', '+evalsha');
+
+      const results = await Promise.all([
+        submit(context),
+        submit({ ...context, decisionRequestId: randomUUID() }),
+      ]);
+      expect(results).toEqual(
+        Array(2).fill({ outcome: 'accepted', executionId: failed.executionId }),
+      );
+      expect(await grants.countDocuments({ scanId: current.scanId })).toBe(1);
+      expect((await adminQueue.getJob(failed.executionId)).data).toEqual({
+        executionId: failed.executionId,
+      });
+      await expect(
+        submit({ ...context, current: { ...current, assignmentId: randomUUID() } }),
+      ).resolves.toEqual({ outcome: 'conflict' });
+
+      // An acknowledgement lost after Redis has committed the job leaves the same recovery path.
+      const second = { ...context, idempotencyKey: 'lost-ack' };
+      const loseAck = createExecutionSubmission(
+        store,
+        async (id) => {
+          await queue.publish(id);
+          throw new Error('Synthetic acknowledgement loss');
+        },
+        workers,
+      );
+      const uncertain = await loseAck(second);
+      expect(uncertain.outcome).toBe('publish-failed');
+      expect((await adminQueue.getJob(uncertain.executionId)).data).toEqual({
+        executionId: uncertain.executionId,
+      });
+      await expect(submit(second)).resolves.toEqual({
+        outcome: 'accepted',
+        executionId: uncertain.executionId,
+      });
+      expect(await adminQueue.getWaitingCount()).toBe(2);
+      expect(await grants.countDocuments({ scanId: current.scanId })).toBe(2);
+      const original = { ...stored };
+      delete original.executionId;
+      const expired = await store.recordApproved({
+        ...original,
+        idempotencyKey: 'expired',
+        authorizedAt: new Date(Date.now() - 120_000),
+        expiresAt: new Date(Date.now() - 1000),
+      });
+      await expect(submit({ ...context, idempotencyKey: 'expired' })).resolves.toEqual({
+        outcome: 'expired',
+      });
+      expect(await adminQueue.getJob(expired.executionId)).toBeUndefined();
+      expect(await store.findById(expired.executionId)).toEqual(expired);
+      await expect(restrictedClient.hset('vio:results:fixture', 'data', 'ignored')).rejects.toThrow(
+        /NOPERM/,
+      );
+      await expect(restrictedClient.config('GET', '*')).rejects.toThrow(/NOPERM/);
+      await expect(restrictedClient.del('vio:execution:wait')).rejects.toThrow(/NOPERM/);
+    } finally {
+      await Promise.all([queue.close(), adminQueue.close(), restricted.close()]);
+    }
+  },
+  20_000,
+);
+
 it('enforces assignment persistence, concurrent establishment, verification and revocation', async () => {
   const connection = await connectDatabase(
     parseEnvironment({ MONGODB_URI: apiUri.href }).database,
@@ -894,5 +1072,69 @@ it('rejects invalid assignment documents through the restricted MongoDB identity
       status: 'FAILED',
       assignment: base,
     }),
+  ).rejects.toMatchObject({ code: 121 });
+});
+
+it('migrates execution state validation without altering old state and binds exactly one observed Pod', async () => {
+  const id = randomUUID();
+  const db = dbByRole.get(dispatcherRole);
+  const states = db.collection('execution_states');
+  await admin.command({ collMod: 'execution_states', validator: previousExecutionStateValidator });
+  const initial = { _id: id, status: 'QUEUED', attemptCount: 0, updatedAt: new Date() };
+  await states.insertOne(initial);
+  await provisionDatabase(admin);
+  await provisionDatabase(admin);
+  expect(await states.findOne({ _id: id })).toEqual(initial);
+
+  const connection = mongoose.createConnection().setClient(db.client).useDb(databaseName);
+  const repository = createExecutionStateRepository(connection);
+  const readGrant = createDispatchGrantReader(connection);
+  const approved = { ...fixtures.execution_authorizations[1], _id: id, scanId: randomUUID() };
+  await dbByRole.get(toolRole).collection('execution_authorizations').insertOne(approved);
+  expect(await readGrant(id)).toBeNull();
+  const approvedId = randomUUID();
+  const approval = {
+    assignmentId: randomUUID(),
+    requestHash: 'a'.repeat(64),
+    decisionRequestId: randomUUID(),
+  };
+  await dbByRole
+    .get(toolRole)
+    .collection('execution_authorizations')
+    .insertOne({
+      ...approved,
+      _id: approvedId,
+      idempotencyKey: 'assignment-fixture',
+      approval,
+    });
+  expect(await readGrant(approvedId)).toMatchObject({
+    executionId: approvedId,
+    approval: { assignmentId: approval.assignmentId },
+  });
+  expect(await readGrant(approvedId)).not.toHaveProperty('idempotencyKey');
+
+  const claims = await Promise.allSettled([repository.claimQueued(id), repository.claimQueued(id)]);
+  expect(claims.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+  const job = { name: `vio-${id}-a1`, namespace: 'vio-workers', uid: randomUUID() };
+  const podUid = randomUUID();
+  const deadline = new Date(Date.now() + 20_000);
+  expect(await repository.recordObservedWorker(id, 1, { ...job, podUid }, deadline)).toBe(false);
+  expect(await repository.recordCreatedJob(id, 1, job, deadline)).toBe(true);
+  expect(
+    await repository.recordObservedWorker(id, 1, { ...job, uid: randomUUID(), podUid }, deadline),
+  ).toBe(false);
+  const bindings = await Promise.all([
+    repository.recordObservedWorker(id, 1, { ...job, podUid }, deadline),
+    repository.recordObservedWorker(id, 1, { ...job, podUid: randomUUID() }, deadline),
+  ]);
+  expect(bindings.filter(Boolean)).toHaveLength(1);
+  expect(await repository.findById(id)).toMatchObject({
+    status: 'RUNNING',
+    attemptCount: 1,
+    job,
+    deadlineAt: deadline,
+  });
+  await expect(
+    states.updateOne({ _id: id }, { $set: { deadlineAt: 'invalid' } }),
   ).rejects.toMatchObject({ code: 121 });
 });

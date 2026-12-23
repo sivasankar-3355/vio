@@ -228,10 +228,8 @@ function scanValidator(withAssignment) {
   );
 }
 
-export const previousScanValidator = scanValidator(false);
-export const validators = {
-  scans: scanValidator(true),
-  execution_authorizations: rule(
+function executionAuthorizationValidator(withApproval) {
+  return rule(
     document(
       {
         scanId,
@@ -243,7 +241,12 @@ export const validators = {
         expiresAt: date,
         idempotencyKey: text(128, '^[A-Za-z0-9][A-Za-z0-9._:-]*\\z'),
       },
-      { snapshot },
+      {
+        snapshot,
+        ...(withApproval && {
+          approval: object({ assignmentId: uuid, requestHash: hex(64), decisionRequestId: uuid }),
+        }),
+      },
     ),
     [
       compare('$eq', '$action', '$workerType'),
@@ -255,8 +258,13 @@ export const validators = {
         ],
       },
     ],
-  ),
-  execution_states: rule(
+  );
+}
+
+export const previousExecutionAuthorizationValidator = executionAuthorizationValidator(false);
+export const previousScanValidator = scanValidator(false);
+function executionStateValidator(boundWorker) {
+  return rule(
     document(
       {
         status: values(
@@ -273,13 +281,24 @@ export const validators = {
       },
       {
         claimedAt: date,
-        job: object({ namespace: text(63), name: text(253), uid: text(128) }),
+        ...(boundWorker ? { deadlineAt: date } : {}),
+        job: object(
+          { namespace: text(63), name: text(253), uid: text(128) },
+          boundWorker ? { podUid: uuid } : {},
+        ),
         startedAt: date,
         completedAt: date,
         failureCode: values('DISPATCH_FAILED', 'WORKER_FAILED', 'DEADLINE_EXCEEDED'),
       },
     ),
-  ),
+  );
+}
+
+export const previousExecutionStateValidator = executionStateValidator(false);
+export const validators = {
+  scans: scanValidator(true),
+  execution_authorizations: executionAuthorizationValidator(true),
+  execution_states: executionStateValidator(true),
   findings: rule(
     document(
       {

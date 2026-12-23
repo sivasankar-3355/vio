@@ -29,13 +29,23 @@ const authorizationInput = z.strictObject({
   authorizedAt: z.date(),
   expiresAt: z.date(),
   idempotencyKey,
+  approval: z
+    .strictObject({
+      assignmentId: uuid,
+      requestHash: z
+        .string()
+        .length(64)
+        .regex(/^[0-9a-f]+$/),
+      decisionRequestId: uuid,
+    })
+    .optional(),
 });
 
 type AuthorizationDocument = Omit<ExecutionAuthorization, 'executionId'> & {
   readonly _id: ExecutionId;
 };
 
-class AuthorizationStoreError extends Error {
+export class AuthorizationStoreError extends Error {
   constructor(
     readonly code: string,
     message: string,
@@ -89,6 +99,14 @@ const snapshotSchema = new Schema(
   },
   { _id: false, strict: 'throw' },
 );
+const approvalSchema = new Schema(
+  {
+    assignmentId: { type: String, required: true, immutable: true },
+    requestHash: { type: String, required: true, immutable: true },
+    decisionRequestId: { type: String, required: true, immutable: true },
+  },
+  { _id: false, strict: 'throw' },
+);
 
 const schema = new Schema<AuthorizationDocument>(
   {
@@ -107,6 +125,7 @@ const schema = new Schema<AuthorizationDocument>(
     authorizedAt: { type: Date, required: true, immutable: true },
     expiresAt: { type: Date, required: true, immutable: true },
     idempotencyKey: { type: String, required: true, immutable: true },
+    approval: { type: approvalSchema, immutable: true },
   },
   {
     collection: 'execution_authorizations',
@@ -117,6 +136,7 @@ const schema = new Schema<AuthorizationDocument>(
     strictQuery: 'throw',
     id: false,
     versionKey: false,
+    writeConcern: { w: 'majority', j: true, wtimeout: 3000 },
   },
 );
 
@@ -148,7 +168,7 @@ export function createExecutionAuthorizationRepository(connection: Connection) {
         throw new AuthorizationStoreError('INVALID_EXECUTION_ID', 'Invalid execution identifier');
       }
       try {
-        const existing = await model.findById(executionId).lean().exec();
+        const existing = await model.findById(executionId).maxTimeMS(3000).lean().exec();
         return existing ? toAuthorization(existing) : null;
       } catch {
         throw storageError();
@@ -170,7 +190,12 @@ export function createExecutionAuthorizationRepository(connection: Connection) {
 
       let existing: ExecutionAuthorization | undefined;
       try {
-        const found = await model.findOne({ scanId, idempotencyKey }).lean().exec();
+        const found = await model
+          .findOne({ scanId, idempotencyKey })
+          .readConcern('majority')
+          .maxTimeMS(3000)
+          .lean()
+          .exec();
         if (found) existing = toAuthorization(found);
       } catch {
         throw storageError();
@@ -185,6 +210,8 @@ export function createExecutionAuthorizationRepository(connection: Connection) {
         existing.action !== record.action ||
         existing.workerType !== record.workerType ||
         existing.requestingWorkload !== record.requestingWorkload ||
+        existing.approval?.assignmentId !== record.approval?.assignmentId ||
+        existing.approval?.requestHash !== record.approval?.requestHash ||
         !isDeepStrictEqual(existing.repository, record.repository) ||
         !isDeepStrictEqual(existing.snapshot, record.snapshot)
       ) {

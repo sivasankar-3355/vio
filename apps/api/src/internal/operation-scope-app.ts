@@ -1,4 +1,4 @@
-import { OPERATION_SCOPE_ROUTE } from '@vio/shared-types';
+import { DISPATCHER_SCOPE_ROUTE, OPERATION_SCOPE_ROUTE } from '@vio/shared-types';
 import express from 'express';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
@@ -7,8 +7,11 @@ import { AppError } from '../errors/app-error';
 import { handleError, notFound } from '../middleware/errors';
 import type { createScanAssignmentService } from '../scans/assignment-service';
 import { scanIdentifier } from '../scans/scan-policy';
-import { authorizeOperationScope } from './assignment-api-policy';
-import { createToolGatewayBootstrapVerifier } from './issuer-bootstrap';
+import { authorizeDispatcherScope, authorizeOperationScope } from './assignment-api-policy';
+import {
+  createDispatcherBootstrapVerifier,
+  createToolGatewayBootstrapVerifier,
+} from './issuer-bootstrap';
 import { operationScopeRequest, verifiedScanAssignment } from './scan-contracts';
 
 export function createOperationScopeApp(
@@ -16,6 +19,34 @@ export function createOperationScopeApp(
   assignments: Pick<ReturnType<typeof createScanAssignmentService>, 'scopeForOperation'>,
   authenticate = createToolGatewayBootstrapVerifier(),
   authorize = authorizeOperationScope,
+) {
+  return createPrivateScopeApp(logger, assignments, OPERATION_SCOPE_ROUTE, authenticate, authorize);
+}
+
+// Kept separate from the public and Tool Gateway listeners. No runtime listener is mounted.
+export function createDispatcherScopeApp(
+  logger: Logger,
+  assignments: Pick<ReturnType<typeof createScanAssignmentService>, 'scopeForOperation'>,
+  authenticate = createDispatcherBootstrapVerifier(),
+  authorize = authorizeDispatcherScope,
+) {
+  return createPrivateScopeApp(
+    logger,
+    assignments,
+    DISPATCHER_SCOPE_ROUTE,
+    authenticate,
+    authorize,
+  );
+}
+
+const dispatcherScopeRequest = operationScopeRequest.extend({ executionId: scanIdentifier });
+
+function createPrivateScopeApp(
+  logger: Logger,
+  assignments: Pick<ReturnType<typeof createScanAssignmentService>, 'scopeForOperation'>,
+  route: typeof OPERATION_SCOPE_ROUTE | typeof DISPATCHER_SCOPE_ROUTE,
+  authenticate: ReturnType<typeof createToolGatewayBootstrapVerifier>,
+  authorize: typeof authorizeOperationScope,
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -26,10 +57,10 @@ export function createOperationScopeApp(
     next();
   });
   app.post(
-    OPERATION_SCOPE_ROUTE,
+    route,
     async (request, _response, next) => {
       const id = scanIdentifier.safeParse(request.params.scanId);
-      if (!id.success || request.originalUrl !== OPERATION_SCOPE_ROUTE.replace(':scanId', id.data))
+      if (!id.success || request.originalUrl !== route.replace(':scanId', id.data))
         throw new AppError(400, 'VALIDATION_ERROR', 'Invalid request');
 
       const auth = await authenticate(request.headersDistinct.authorization ?? []);
@@ -48,13 +79,45 @@ export function createOperationScopeApp(
     },
     express.json({ limit: '1kb', inflate: false }),
     async (request, response) => {
-      const input = operationScopeRequest.safeParse(request.body);
-      if (!input.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid request');
+      const dispatcher = route === DISPATCHER_SCOPE_ROUTE;
+      const execution = dispatcher ? dispatcherScopeRequest.safeParse(request.body) : undefined;
+      const input = execution?.success
+        ? {
+            assignmentId: execution.data.assignmentId,
+            workloadId: execution.data.workloadId,
+            action: execution.data.action,
+          }
+        : operationScopeRequest.safeParse(request.body).data;
+      if (!input || (dispatcher && !execution?.success))
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid request');
       try {
         const scope = verifiedScanAssignment.parse(
-          await assignments.scopeForOperation(request.params.scanId, input.data),
+          await assignments.scopeForOperation(request.params.scanId, input),
         );
-        response.json(scope);
+        if (execution?.success) {
+          const {
+            scanId,
+            status,
+            repository,
+            snapshot,
+            assignmentId,
+            assignmentExpiresAt,
+            workloadId,
+          } = scope;
+          response.json({
+            executionId: execution.data.executionId,
+            action: input.action,
+            scanId,
+            status,
+            repository,
+            snapshot,
+            assignmentId,
+            assignmentExpiresAt,
+            workloadId,
+          });
+        } else {
+          response.json(scope);
+        }
       } catch (error) {
         if (error instanceof AppError && error.status === 403) throw error;
         throw new AppError(503, 'SERVICE_UNAVAILABLE', 'Service unavailable');

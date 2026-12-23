@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AuditReasonCode, SecurityAuditEvent } from '@vio/shared-types';
 import type { RequestHandler } from 'express';
+import type { createExecutionSubmission } from '../execution-submission';
 import { idempotencyKey } from '../operation-contracts';
 import { checkOperationScope, createWorkloadAuthentication } from './middleware';
 import type { createOperationTokenVerifier } from './operation-token';
@@ -18,6 +19,7 @@ type OperationAudit = Pick<
   | 'producer'
   | 'actor'
   | 'scanId'
+  | 'executionId'
   | 'correlation'
   | 'action'
   | 'resource'
@@ -30,18 +32,19 @@ const requestBody = operation.extend({
   idempotencyKey,
 });
 
-/** Authorization-only handler. No execution record or queue writes belong to this module. */
+/** Composed only in controlled fixtures until live receiving prerequisites are verified. */
 export function createOperationReceiver(
   verify: ReturnType<typeof createOperationTokenVerifier>,
   recordEvent: (event: OperationAudit) => Promise<void>,
   read = readOperationAuthority,
   evaluate = evaluateOperation,
+  submit?: ReturnType<typeof createExecutionSubmission>,
 ) {
   const auth = createWorkloadAuthentication(verify, async (unavailable) => {
     await recordEvent({
       type: 'operation.authorization',
       category: 'authorization',
-      producer: { workloadId: 'tool-gateway', component: 'operation-receiver' },
+      producer: { workloadId: 'tool-gateway', component: 'tool-gateway' },
       actor: { verification: 'unverified' },
       correlation: { requestId: randomUUID() },
       action: 'evaluate-policy',
@@ -54,26 +57,32 @@ export function createOperationReceiver(
     response.set('Cache-Control', 'no-store');
     const credential = auth.contextFor(request);
     const { success, data } = requestBody.safeParse(request.body);
+    const requestId = randomUUID();
 
-    async function finish(status: number, reasonCode?: AuditReasonCode) {
+    function audit(reasonCode?: AuditReasonCode, executionId?: string) {
+      return recordEvent({
+        type: 'operation.authorization',
+        category: 'authorization',
+        producer: { workloadId: 'tool-gateway', component: 'tool-gateway' },
+        actor: credential
+          ? { verification: 'verified', workloadId: credential.workloadId }
+          : { verification: 'unverified' },
+        ...(credential && {
+          scanId: credential.scanId,
+          resource: { kind: 'scan', scanId: credential.scanId },
+        }),
+        ...(executionId && { executionId, resource: { kind: 'execution', executionId } }),
+        correlation: { requestId },
+        action: credential?.actions[0] ?? 'evaluate-policy',
+        decision: reasonCode ? 'DENY' : 'ALLOW',
+        reasonCode,
+        occurredAt: new Date(),
+      });
+    }
+
+    async function finish(status: number, reasonCode: AuditReasonCode) {
       try {
-        await recordEvent({
-          type: 'operation.authorization',
-          category: 'authorization',
-          producer: { workloadId: 'tool-gateway', component: 'operation-receiver' },
-          actor: credential
-            ? { verification: 'verified', workloadId: credential.workloadId }
-            : { verification: 'unverified' },
-          ...(credential && {
-            scanId: credential.scanId,
-            resource: { kind: 'scan', scanId: credential.scanId },
-          }),
-          correlation: { requestId: randomUUID() },
-          action: credential?.actions[0] ?? 'evaluate-policy',
-          decision: reasonCode ? 'DENY' : 'ALLOW',
-          reasonCode,
-          occurredAt: new Date(),
-        });
+        await audit(reasonCode);
         response.sendStatus(status);
       } catch {
         response.sendStatus(503);
@@ -120,7 +129,38 @@ export function createOperationReceiver(
       if (decision !== 'allowed') return await finish(403, 'NOT_AUTHORIZED');
       if (assignmentExpiry <= Date.now() || credential.expiresAt <= Math.floor(Date.now() / 1000))
         return await finish(403, 'INVALID_STATE');
-      return await finish(501);
+      try {
+        await audit();
+      } catch {
+        return response.sendStatus(503);
+      }
+      if (!submit) return response.sendStatus(501);
+      const resultOfSubmission = await submit({
+        current,
+        action: data.action,
+        idempotencyKey: data.idempotencyKey,
+        decisionRequestId: requestId,
+        credentialExpiresAt: credential.expiresAt,
+      });
+      switch (resultOfSubmission.outcome) {
+        case 'accepted':
+          return response
+            .status(202)
+            .json({ executionId: resultOfSubmission.executionId, status: 'ACCEPTED' });
+        case 'publish-failed':
+          try {
+            await audit('INVALID_STATE', resultOfSubmission.executionId);
+          } catch {
+            // The response remains unavailable even if failure-event delivery also failed.
+          }
+          return response.sendStatus(503);
+        case 'conflict':
+        case 'expired':
+          return response.sendStatus(409);
+        case 'busy':
+        case 'unavailable':
+          return response.sendStatus(503);
+      }
     } catch {
       return await finish(503, 'POLICY_UNAVAILABLE');
     }

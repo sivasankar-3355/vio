@@ -130,6 +130,13 @@
       },
       {
         "category": "api",
+        "workload": "worker-dispatcher",
+        "action": "POST /internal/v1/scans/:scanId/execution/scope",
+        "destination": "api",
+        "audience": "vio-api-gateway"
+      },
+      {
+        "category": "api",
         "workload": "api",
         "action": "POST /internal/v1/scans/initiate",
         "destination": "orchestrator",
