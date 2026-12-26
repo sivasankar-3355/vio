@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { parseGitHubRepositoryUrl } from '../validators/repository-url';
 import { gitCommitSha, scanIdentifier } from './scan-policy';
 
-const snapshotArtifact = z.strictObject({
+export const snapshotArtifact = z.strictObject({
   artifactId: scanIdentifier,
   scanId: scanIdentifier,
   executionId: scanIdentifier,
@@ -38,6 +38,7 @@ export function describeRepositorySnapshot(
     checkout.action !== 'repository-checkout' ||
     checkout.workerType !== 'repository-checkout' ||
     checkout.snapshot !== undefined ||
+    createdAt > now ||
     checkout.scanId !== scanId ||
     checkout.executionId !== executionId ||
     (expiresAt && (expiresAt <= now || expiresAt <= createdAt))

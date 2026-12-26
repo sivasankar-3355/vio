@@ -56,6 +56,28 @@ export function createArtifactRepository(connection: Pick<Connection, 'db'>) {
   }
 
   return {
+    // Reserve exactly one snapshot per checkout execution using the existing primary-key index.
+    async reserveCheckoutSnapshot(scanId: ScanId, executionId: ExecutionId): Promise<boolean> {
+      requireIds(scanId, executionId);
+      const now = new Date();
+      try {
+        await artifacts.insertOne({
+          _id: executionId,
+          scanId,
+          executionId,
+          type: 'repository-snapshot',
+          workerType: 'repository-checkout',
+          status: 'UPLOADING',
+          createdAt: now,
+          updatedAt: now,
+        });
+        return true;
+      } catch (error) {
+        if (error instanceof mongo.MongoServerError && error.code === 11000) return false;
+        throw storageError();
+      }
+    },
+
     // This metadata-only API is for trusted callers after independently verifying the approved job.
     async create(input: unknown): Promise<ArtifactRecord> {
       const parsed = artifactInput.safeParse(input);

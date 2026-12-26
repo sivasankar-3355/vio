@@ -69,3 +69,5 @@ export function parseGitHubRepositoryUrl(input: unknown): RepositoryIdentity | n
 
   return { canonicalUrl: `https://github.com/${owner}/${repository}`, owner, repository };
 }
+
+export * from './snapshot-archive';

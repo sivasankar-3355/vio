@@ -53,6 +53,8 @@ Finding Processing owns the service-controlled `artifacts` GridFS bucket. Its fu
 
 Memory stores optional opaque point references only. Future Qdrant access belongs to the Memory Service identity, with authorization-derived scan filters, checks against authoritative metadata, and coordinated expiry and deletion. No semantic storage credentials or deployment are provisioned.
 
+Module 7 exercised GridFS streaming using the same bucket name in a disposable database. Its temporary Finding Processing identity had collection-specific `find`, `insert`, `remove`, and `listIndexes` on the binary collections. The restricted Gateway account could bind scan metadata and was denied GridFS reads. The fixture did not change deployed roles or database definitions. See the [checkout fixture and limits](../workers/repository-checkout/README.md).
+
 ## Repository review and verification
 
 Repositories construct their own filters and update operators from runtime-validated IDs, cursors, strict input schemas and allowlisted lifecycle changes. Scope fields are excluded from ordinary scan updates. Duplicate keys and database failures are translated to stable errors without raw diagnostics. Scoped lists use deterministic keyset order, return at most 50 records, and apply a five-second server-side query limit. Indexed single-record operations and lifecycle updates keep fixed shapes. Connection configuration bounds pool size, pool checkout wait, server selection, connection and socket inactivity. Returned records use defined application contracts. There are no caller-selected sort or projection fields.

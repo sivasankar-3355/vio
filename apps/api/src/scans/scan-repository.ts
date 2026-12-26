@@ -2,6 +2,9 @@ import {
   ASSIGNED_SCAN_WORKLOAD,
   ASSIGNMENT_STATUSES,
   SCAN_STATUSES,
+  WORKER_SERVICE_ACCOUNTS,
+  type ActiveWorkerExecution,
+  type ExecutionAuthorization,
   type ScanActionId,
   type ScanId,
   type ScanScope,
@@ -18,6 +21,7 @@ import {
   assignmentSeed,
   type AssignmentMetadata,
 } from './assignment-policy';
+import { describeRepositorySnapshot, snapshotArtifact } from './snapshot-association';
 import { scanHistoryQuery, type ScanHistoryQuery } from './scan-history';
 import {
   approvedActions,
@@ -82,6 +86,15 @@ export interface ScanRepository {
   findSummaryById(scanId: ScanId): Promise<ScanSummary>;
   listSummaries(query: ScanHistoryQuery): Promise<ScanSummary[]>;
   transition(scanId: ScanId, change: ScanTransitionRequest): Promise<ScanRecord>;
+}
+
+export interface ScanSnapshotRepository {
+  /** Only for independently verified checkout, execution, and stored artifact facts. */
+  bindVerifiedCheckoutSnapshot(
+    artifact: unknown,
+    checkout: ExecutionAuthorization,
+    execution: ActiveWorkerExecution,
+  ): Promise<SnapshotReference>;
 }
 
 export interface ScanAssignmentRepository {
@@ -248,7 +261,7 @@ async function runQuery<T>(operation: () => Promise<T>): Promise<T> {
 
 export function createScanRepository(
   connection: Connection,
-): ScanRepository & ScanAssignmentRepository {
+): ScanRepository & ScanAssignmentRepository & ScanSnapshotRepository {
   const model = connection.model<ScanDocument>('Scan', scanSchema);
   const collection = connection.collection<ScanDocument>('scans');
 
@@ -262,6 +275,75 @@ export function createScanRepository(
   }
 
   return {
+    async bindVerifiedCheckoutSnapshot(artifact, checkout, execution) {
+      const verified = snapshotArtifact.safeParse(artifact);
+      const snapshot = verified.success && describeRepositorySnapshot(verified.data, checkout);
+      const assignmentId = checkout.approval?.assignmentId;
+      const bindingDeadline = Math.min(
+        Date.parse(execution.expiresAt),
+        +checkout.expiresAt,
+        verified.success && verified.data.expiresAt ? +verified.data.expiresAt : NaN,
+      );
+      if (
+        !snapshot ||
+        !scanIdentifier.safeParse(assignmentId).success ||
+        checkout.requestingWorkload !== ASSIGNED_SCAN_WORKLOAD ||
+        execution.executionId !== snapshot.checkoutExecutionId ||
+        execution.scanId !== snapshot.scanId ||
+        execution.action !== 'repository-checkout' ||
+        execution.serviceAccount !== WORKER_SERVICE_ACCOUNTS['repository-checkout'] ||
+        execution.snapshot !== undefined ||
+        !Number.isFinite(bindingDeadline) ||
+        bindingDeadline <= Date.now()
+      ) {
+        throw new AppError(409, 'SCAN_SNAPSHOT_CONFLICT', 'Snapshot binding unavailable');
+      }
+
+      const reference = { commitSha: snapshot.commitSha, artifactId: snapshot.artifactId };
+      const result = await runQuery(() =>
+        collection.findOneAndUpdate(
+          {
+            _id: snapshot.scanId,
+            status: 'INITIALIZING',
+            'repository.canonicalUrl': snapshot.repository.canonicalUrl,
+            'repository.owner': snapshot.repository.owner,
+            'repository.repository': snapshot.repository.repository,
+            allowedActions: 'repository-checkout',
+            'assignment.assignmentId': assignmentId,
+            'assignment.workloadId': checkout.requestingWorkload,
+            'assignment.status': 'ACTIVE',
+            $expr: {
+              $and: [
+                { $gt: ['$assignment.expiresAt', '$$NOW'] },
+                { $gt: [new Date(bindingDeadline), '$$NOW'] },
+              ],
+            },
+            $or: [
+              { snapshot: { $exists: false } },
+              {
+                'snapshot.commitSha': reference.commitSha,
+                'snapshot.artifactId': reference.artifactId,
+              },
+            ],
+          },
+          [
+            {
+              $set: {
+                snapshot: { $ifNull: ['$snapshot', { $literal: reference }] },
+                updatedAt: {
+                  $cond: [{ $eq: [{ $type: '$snapshot' }, 'missing'] }, '$$NOW', '$updatedAt'],
+                },
+              },
+            },
+          ],
+          { returnDocument: 'after', projection: { snapshot: 1 }, maxTimeMS: queryMaxTimeMs },
+        ),
+      );
+      if (!result?.snapshot) {
+        throw new AppError(409, 'SCAN_SNAPSHOT_CONFLICT', 'Snapshot binding unavailable');
+      }
+      return result.snapshot;
+    },
     async establishAssignment(scanId, seed) {
       const id = checkedId(scanId);
       const parsed = assignmentSeed.safeParse(seed);

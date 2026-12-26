@@ -8,6 +8,22 @@ interface VerifiedSnapshotArtifact {
   readonly status: 'AVAILABLE';
 }
 
+export function matchesCurrentWorker(
+  claims: WorkerExecutionBinding,
+  active: ActiveWorkerExecution | null,
+): active is ActiveWorkerExecution {
+  return Boolean(
+    active &&
+    Date.parse(active.expiresAt) > Date.now() &&
+    claims.executionId === active.executionId &&
+    claims.scanId === active.scanId &&
+    claims.attempt === active.attempt &&
+    claims.serviceAccount === active.serviceAccount &&
+    claims.jobUid === active.jobUid &&
+    claims.podUid === active.podUid,
+  );
+}
+
 /** Apply only after credential validation and an independent current execution and artifact lookup. */
 export function matchesWorkerSnapshot(
   claims: WorkerExecutionBinding,
@@ -15,14 +31,8 @@ export function matchesWorkerSnapshot(
   artifact: VerifiedSnapshotArtifact,
 ): boolean {
   return Boolean(
-    active?.snapshot &&
-    Date.parse(active.expiresAt) > Date.now() &&
-    claims.executionId === active.executionId &&
-    claims.scanId === active.scanId &&
-    claims.attempt === active.attempt &&
-    claims.serviceAccount === active.serviceAccount &&
-    claims.jobUid === active.jobUid &&
-    claims.podUid === active.podUid &&
+    matchesCurrentWorker(claims, active) &&
+    active.snapshot &&
     active.action !== 'repository-checkout' &&
     artifact.status === 'AVAILABLE' &&
     artifact.type === 'repository-snapshot' &&

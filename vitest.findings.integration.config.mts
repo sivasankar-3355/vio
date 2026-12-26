@@ -5,6 +5,6 @@ export default defineConfig({
   ...unitConfig,
   test: {
     ...unitConfig.test,
-    include: ['infrastructure/docker/mongodb/findings.integration.ts'],
+    include: ['infrastructure/docker/mongodb/{findings,snapshot}.integration.ts'],
   },
 });
