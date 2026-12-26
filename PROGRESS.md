@@ -42,7 +42,9 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 6 runtime acceptance | Pending | No live queue consumption, worker Jobs or worker credential issuance |
 | 7 implementation | Verified with isolated fixtures | Controlled Git checkout, bounded snapshots, GridFS worker binding checks and atomic scan binding |
 | 7 runtime acceptance | Pending | Live checkout, worker transport and artifact access remain gated |
-| 8–17 | Pending | Repository intelligence through end-to-end security testing and threat model validation |
+| 8 implementation | Verified with isolated fixtures | Deterministic, bounded repository inventory and evidence reports |
+| 8 runtime acceptance | Pending | Authenticated A2A delegation, protected snapshot read and live receiver acceptance |
+| 9–17 | Pending | Orchestrator through end-to-end security testing and threat model validation |
 
 Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synthetic integration criteria. Live credential issuance is gated on authenticated audit delivery. Module 4.6.6 meets its synthetic receiver criteria. Deployed key trust, live initiation and authenticated audit delivery remain gated.
 
@@ -76,6 +78,14 @@ Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synth
 - Tested the Gateway's one-time atomic binding with the existing scan collection and current assignment. Concurrent different artifacts cannot replace the winner. An identical retry preserves the timestamp. Revocation, other scans, corrupted bytes, and interrupted transfers were tested. The MongoDB suite passed four tests, including an actual Git origin through upload, binding and read. The temporary database and identities were removed and MongoDB returned to its previous stopped state.
 - Live GitHub checkout, worker dispatch, credential issuance and artifact routes remain disabled. Git network confinement, trusted worker transport and authenticated audit, live receiver enforcement, Redis isolation on Kind, and crash/retention reconciliation remain runtime gates. The [runtime security acceptance plan](docs/runtime-security-release-plan.md) lists the decisions and evidence required before activation. No production permissions, policy, infrastructure or architecture changed.
 - Workspace verification passed formatting, lint, type checking, builds, seven Nx test tasks and 271 standalone tests, including 29 checkout and archive cases. The opt-in Dispatcher Kind dry run was outside this Module 7 run. The dependency audit reported 15 development entries (four high) and zero production entries. Module 7 added no dependencies.
+
+## Repository Intelligence
+
+- Offline inventory reads the existing validated snapshot archive and derives language, package ecosystem, OpenAPI and Swagger, Terraform, container, Kubernetes and AI framework signals. It binds the report to trusted fixture scan, commit and artifact metadata and releases it only after archive integrity succeeds. It reports per-signal counts, capped sorted paths, unsupported markers and incomplete inspection. Scanner candidates remain advisory.
+- Thirteen synthetic tests passed for polyglot and missing signals, deterministic ordering, bounded evidence, strict context, malformed or oversized content, checksum mismatch, unsafe archive entries and ignored instructions from repository content. The inventory uses bounded JSON and simple YAML marker inspection without resolving references, executing code or contacting Qwen.
+- Workspace verification passed formatting, lint, type checking, builds, seven Nx test tasks and 283 standalone cases. After tightening commit validation, the affected formatting, lint, type checks and all 13 inventory tests passed. The opt-in Kind dry run and live integration suites were outside this fixture-only module.
+- No live A2A, issuance, protected artifact access, OPA grant, architecture change, database change, service or dependency was introduced. The dependency audit reported 15 development entries, including four high, and zero production entries.
+- The [delegation proposal](docs/repository-intelligence-delegation.md) requires separate approval. The [runtime plan before Module 9](docs/runtime-security-release-plan.md#repository-intelligence-release-gates-before-module-9) consolidates the audit, receiver, Redis, Dispatcher, checkout and artifact gates with authenticated delegation and isolated Kind acceptance.
 
 ## Receiving-service enforcement
 

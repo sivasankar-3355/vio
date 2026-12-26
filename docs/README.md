@@ -64,3 +64,5 @@ The [issuer foundation](../apps/workload-identity-issuer/README.md) describes th
 The [workload security verification report](workload-security-testing.md) records the Module 4.7 regression commands, measured results and remaining runtime gates.
 
 The [runtime security acceptance plan](runtime-security-release-plan.md) lists the evidence needed before live checkout and dispatch can be enabled.
+
+The [Repository Intelligence delegation proposal](repository-intelligence-delegation.md) describes the unapproved runtime contract for Module 8. The [offline inventory](../apps/repository-intelligence/README.md) documents verified fixture behavior.

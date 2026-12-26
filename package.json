@@ -54,11 +54,11 @@
     "zod": "^4.6.7"
   },
   "scripts": {
-    "lint": "nx run-many -t lint --parallel=2 && eslint apps/tool-gateway apps/worker-dispatcher apps/orchestrator infrastructure/docker/mongodb/executions.integration.ts vitest.executions*.mts && eslint apps/finding-processing workers/repository-checkout infrastructure/docker/mongodb/findings.integration.ts infrastructure/docker/mongodb/snapshot.integration.ts vitest.findings*.mts && eslint apps/audit-service apps/memory-service infrastructure/docker/mongodb/metadata.integration.ts vitest.metadata*.mts && eslint infrastructure/docker/mongodb/database-*.mjs infrastructure/docker/mongodb/provision-database.mjs infrastructure/docker/mongodb/database.integration.mjs",
+    "lint": "nx run-many -t lint --parallel=2 && eslint apps/tool-gateway apps/worker-dispatcher apps/orchestrator infrastructure/docker/mongodb/executions.integration.ts vitest.executions*.mts && eslint apps/finding-processing apps/repository-intelligence workers/repository-checkout infrastructure/docker/mongodb/findings.integration.ts infrastructure/docker/mongodb/snapshot.integration.ts vitest.findings*.mts vitest.intelligence.config.mts && eslint apps/audit-service apps/memory-service infrastructure/docker/mongodb/metadata.integration.ts vitest.metadata*.mts && eslint infrastructure/docker/mongodb/database-*.mjs infrastructure/docker/mongodb/provision-database.mjs infrastructure/docker/mongodb/database.integration.mjs",
     "format": "prettier --write \"**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs,json,html,scss,css,yml,yaml}\" README.md .prettierrc",
     "format:check": "prettier --check \"**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs,json,html,scss,css,yml,yaml}\" README.md .prettierrc",
-    "typecheck": "nx run-many -t typecheck --parallel=2 && tsc -p apps/tool-gateway/tsconfig.spec.json && tsc -p apps/worker-dispatcher/tsconfig.spec.json && tsc -p apps/orchestrator/tsconfig.spec.json && tsc -p infrastructure/docker/mongodb/tsconfig.executions.json && tsc -p apps/finding-processing/tsconfig.spec.json && tsc -p infrastructure/docker/mongodb/tsconfig.findings.json && tsc -p apps/audit-service/tsconfig.spec.json && tsc -p apps/memory-service/tsconfig.spec.json && tsc -p infrastructure/docker/mongodb/tsconfig.metadata.json",
-    "test": "nx run-many -t test --parallel=1 && npm run test:executions && npm run test:findings && npm run test:metadata",
+    "typecheck": "nx run-many -t typecheck --parallel=2 && tsc -p apps/tool-gateway/tsconfig.spec.json && tsc -p apps/worker-dispatcher/tsconfig.spec.json && tsc -p apps/orchestrator/tsconfig.spec.json && tsc -p infrastructure/docker/mongodb/tsconfig.executions.json && tsc -p apps/finding-processing/tsconfig.spec.json && tsc -p apps/repository-intelligence/tsconfig.spec.json && tsc -p infrastructure/docker/mongodb/tsconfig.findings.json && tsc -p apps/audit-service/tsconfig.spec.json && tsc -p apps/memory-service/tsconfig.spec.json && tsc -p infrastructure/docker/mongodb/tsconfig.metadata.json",
+    "test": "nx run-many -t test --parallel=1 && npm run test:executions && npm run test:findings && npm run test:intelligence && npm run test:metadata",
     "test:coverage": "nx run-many -t test -c coverage --parallel=1 --skip-nx-cache",
     "build": "nx run-many -t build --parallel=2",
     "audit": "npm audit --audit-level=high",
@@ -67,6 +67,7 @@
     "test:executions:integration": "vitest run --config vitest.executions.integration.config.mts",
     "test:findings": "vitest run --config vitest.findings.config.mts",
     "test:findings:integration": "vitest run --config vitest.findings.integration.config.mts",
+    "test:intelligence": "vitest run --config vitest.intelligence.config.mts",
     "test:metadata": "vitest run --config vitest.metadata.config.mts",
     "test:metadata:integration": "vitest run --config vitest.metadata.integration.config.mts infrastructure/docker/mongodb/metadata.integration.ts",
     "test:database:integration": "vitest run --config vitest.metadata.integration.config.mts infrastructure/docker/mongodb/database.integration.mjs"

@@ -155,7 +155,7 @@ export async function writeSnapshotArchive(
 async function readArchive(
   source: Readable,
   expected: { digest: string; storedBytes: number },
-  onFile?: (path: string, bytes: Buffer) => Promise<void>,
+  onFile?: (path: string, bytes: Buffer) => void | Promise<void>,
 ) {
   if (!/^[0-9a-f]{64}$/.test(expected.digest)) invalid();
   bounded(expected.storedBytes, snapshotLimits.storedBytes);
@@ -211,6 +211,15 @@ export function inspectSnapshotArchive(
   expected: { digest: string; storedBytes: number },
 ) {
   return readArchive(source, expected);
+}
+
+/** Visit bounded entries in private staging. Publish derived data only after integrity succeeds. */
+export function visitSnapshotArchive(
+  source: Readable,
+  expected: { digest: string; storedBytes: number },
+  visit: (path: string, bytes: Buffer) => void,
+) {
+  return readArchive(source, expected, visit);
 }
 
 export async function extractSnapshotArchive(

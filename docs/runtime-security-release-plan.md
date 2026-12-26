@@ -1,6 +1,6 @@
 # Runtime security acceptance plan
 
-Modules 4.7, 5, 6 and 7 have fixture evidence. Their runtime acceptance requires separate evidence on the intended Kind cluster. Keep live initiation, credential issuance, protected operation submission, queue consumption and checkout disabled until the gates below pass. Review new communication paths, permissions and infrastructure with the operator before implementing them.
+Modules 4.7 and 5–8 have fixture evidence. Their runtime acceptance requires separate evidence on the intended Kind cluster. Keep live initiation, credential issuance, protected operation submission, queue consumption, checkout and agent artifact access disabled until the gates below pass. Review new communication paths, permissions and infrastructure with the operator before implementing them.
 
 ## Release gates in dependency order
 
@@ -15,6 +15,15 @@ Modules 4.7, 5, 6 and 7 have fixture evidence. Their runtime acceptance requires
 | 7. Controlled runtime acceptance | Operator and service owners. Enable one isolated checkout path after Gates 1–6 pass. Start from an operator-approved fixture and preserve the shutdown controls. | One request persists one grant, publishes one execution reference, runs one Job, stores one validated artifact, and binds it once. Show negative results produce no unauthorized credential, Job, artifact, or scan change. Record commands and results in `PROGRESS.md` and the local handbook. |
 
 Gates 1–3 close the Module 4.7 runtime blockers. Module 5 also needs its runtime publication and recovery demonstrated with the approved Dispatcher. Module 6 requires real Job lifecycle and execution-bound credentials under the approved restrictions. Module 7 requires the authorized checkout and retrieval path as well as the egress and recovery evidence. Scanner authorization and later scanner modules keep their own release criteria.
+
+## Repository Intelligence release gates before Module 9
+
+1. Close Gates 1–3 for authenticated audit, live receiver enforcement and Kind Redis isolation. Keep positive and negative evidence distinct from the existing fixture results.
+2. Close Gates 4–7 for authorized real Job handling, worker identity, artifact transport, bounded GitHub egress and artifact reconciliation. Begin with the reviewed no-op acceptance path before enabling one controlled checkout.
+3. Approve the [Repository Intelligence delegation contract](repository-intelligence-delegation.md). Review exact endpoints, audiences, credential binding, replay handling and independent PEPs before creating permissions. Extend centralized OPA policies only after the invocation and artifact-read prerequisites are agreed. No new service or collection is assumed.
+4. Run one controlled Kind checkout and authorized inventory against disposable data. Verify that the live report names the bound artifact and that wrong scans, commits, assignments, callers, audiences and actions cannot read it. Demonstrate fail-closed handling of audit, authority, OPA and storage outages. Record Module 8 runtime acceptance separately when this evidence exists.
+
+Module 9 remains on hold under the current approval. These gates do not authorize an Orchestrator runtime, model-based scan planning or scanner execution.
 
 ## Decisions that need approval
 
