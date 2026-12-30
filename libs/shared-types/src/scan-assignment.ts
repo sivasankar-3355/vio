@@ -45,3 +45,6 @@ export interface DispatcherScopeResponse extends Omit<VerifiedScanAssignment, 'a
   readonly executionId: ExecutionId;
   readonly action: ScanActionId;
 }
+
+export const ASSIGNMENT_HANDOFF_VERIFY_ROUTE =
+  '/internal/v1/scans/:scanId/assignment/handoff/verify';

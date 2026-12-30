@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  previousAuditEventValidator,
   previousExecutionAuthorizationValidator,
   previousScanValidator,
   previousExecutionStateValidator,
@@ -130,6 +131,8 @@ export async function provisionDatabase(db, apiAccount) {
     }
     const hasValidator = Object.keys(options.validator ?? {}).length > 0;
     const upgradeValidator =
+      (name === 'audit_events' &&
+        isDeepStrictEqual(options.validator, previousAuditEventValidator)) ||
       (name === 'execution_states' &&
         isDeepStrictEqual(options.validator, previousExecutionStateValidator)) ||
       (name === 'scans' && isDeepStrictEqual(options.validator, previousScanValidator)) ||

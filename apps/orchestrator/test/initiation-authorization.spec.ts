@@ -48,6 +48,14 @@ it('requires authenticated sender, independent current scope and explicit API al
   expect(await check()).toBe('denied');
   expect(await check()).toBe('allowed');
   expect(evaluate).toHaveBeenLastCalledWith(current);
+  expect(recordEvent).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      producer: { workloadId: 'orchestrator', component: 'orchestrator' },
+      type: 'api.authorization',
+      action: 'call-api',
+      decision: 'ALLOW',
+    }),
+  );
   expect(JSON.stringify([...evaluate.mock.calls, ...recordEvent.mock.calls])).not.toContain(
     handoff.assignmentCredential,
   );

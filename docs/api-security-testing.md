@@ -104,3 +104,11 @@ building unreviewed input. npm proposes `@angular/build@22.3.2` as the force-fix
 for the full affected chain, a major upgrade. A compatible Angular/Nx
 upgrade or a tested compatible dependency update needs a separate review
 and fresh audit. The original audit gate and lockfile remain in effect.
+
+### Module 4.7 follow-up, 29 December 2026
+
+The fresh registry audit again reported 15 development dependency entries, including four high package entries, and zero in the production-only audit. `npm ls` traced both branches of the dashboard critical-CSS toolchain to the same installed `domutils@3.2.2`. The four entries comprise `domutils`, with two direct high availability advisories, and three dependent packages in the audit tree. One advisory covers excessive CPU use in DOM subset handling. The other covers excessive allocation while reading nested feeds. Dashboard builds and CI are the exposed context. The production-only dependency graph excludes the four packages. [DOM subset advisory](https://github.com/advisories/GHSA-42h4-gpjh-8xhf) · [Feed parsing advisory](https://github.com/advisories/GHSA-67qx-9g9r-35qr)
+
+The registry reports `domutils` versions through 4.0.2 affected by both high advisories. Its suggested full-chain fix, `@angular/build@22.3.2`, selects `beasties@0.5.5`, which moves to `css-select@^7` and `htmlparser2@^12`. Angular Build 22.3.2 requires Angular 22, TypeScript 6.0, and Node 22.22.3 or a supported newer release in its declared engine range. The current workspace uses Angular Build 21.2.33, TypeScript 5.9.3 and Node 22.20.0. Nx Angular 24.1.1 declares a peer range including Angular Build 22. That range does not verify the whole migration. [Angular update guide](https://angular.dev/update-guide)
+
+Track the fix as a separate coordinated Angular, TypeScript and Node change. Check the resolved lockfile for both paths, run the dashboard build and full workspace checks, and verify the full and production-only audits again. A targeted transitive override would need compatibility validation because `domutils@4.1.0` is outside the presently selected major version. The Module 4.7 verification kept the audit gate, dependency versions and lockfile in place.

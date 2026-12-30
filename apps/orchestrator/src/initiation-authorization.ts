@@ -1,5 +1,6 @@
 import {
   ASSIGNED_SCAN_WORKLOAD,
+  ASSIGNMENT_HANDOFF_VERIFY_ROUTE,
   GATEWAY_BOOTSTRAP_REVIEW_ROUTE,
   SCAN_INITIATION_ROUTE,
   type ScanAssignmentHandoff,
@@ -55,6 +56,51 @@ const currentAssignment = z.strictObject({
   scanStatus: z.literal('INITIALIZING'),
   expiresAt: z.iso.datetime({ precision: 3 }),
 });
+
+export async function readCurrentHandoff(handoff: ScanAssignmentHandoff): Promise<unknown> {
+  const signal = AbortSignal.timeout(5000);
+  const credential = token.parse(
+    (
+      await readFile('/var/run/vio/bootstrap/vio-api-gateway.token', { encoding: 'utf8', signal })
+    ).trim(),
+  );
+  const response = await fetch(
+    'http://vio-api-handoff.vio-app.svc.cluster.local:3007' +
+      ASSIGNMENT_HANDOFF_VERIFY_ROUTE.replace(
+        ':scanId',
+        handoffSchema.shape.scanId.parse(handoff.scanId),
+      ),
+    {
+      method: 'POST',
+      redirect: 'error',
+      signal,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${credential}` },
+      body: JSON.stringify({ assignmentCredential: handoff.assignmentCredential }),
+    },
+  );
+  if (response.status !== 200 || !response.body) {
+    await response.body?.cancel();
+    return response.status === 403 ? null : undefined;
+  }
+  const bytes = new Uint8Array(2048);
+  let offset = 0;
+  const reader = response.body.getReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (offset + value.length > bytes.length) {
+        await reader.cancel();
+        throw new Error('Handoff response unavailable');
+      }
+      bytes.set(value, offset);
+      offset += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, offset)));
+}
 
 type CurrentAssignment = z.infer<typeof currentAssignment>;
 
@@ -172,7 +218,9 @@ export async function authorizeInitiation(
       return 'denied';
     scanId = handoff.data.scanId;
 
-    const assignment = currentAssignment.safeParse(await dependencies.readCurrent(handoff.data));
+    const current = await dependencies.readCurrent(handoff.data);
+    if (current === null) return 'denied';
+    const assignment = currentAssignment.safeParse(current);
     if (!assignment.success) return 'unavailable';
     if (
       assignment.data.scanId !== scanId ||
@@ -188,7 +236,7 @@ export async function authorizeInitiation(
     await dependencies.recordEvent({
       type: 'api.authorization',
       category: 'authorization',
-      producer: { workloadId: 'orchestrator', component: 'initiation-receiver' },
+      producer: { workloadId: 'orchestrator', component: 'orchestrator' },
       actor: authenticated
         ? { verification: 'verified', workloadId: 'api' }
         : { verification: 'unverified' },

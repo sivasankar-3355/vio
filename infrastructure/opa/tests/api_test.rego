@@ -95,3 +95,39 @@ test_dispatcher_scope_isolation[name] if {
 	}
 	decide("api", invalid) == common.denied
 }
+
+audit_ingestion := {
+	"identity": {"kind": "kubernetes-tokenreview", "workloadId": "workload-identity-issuer", "audience": "vio-audit-service"},
+	"request": {"destination": "audit-service", "method": "POST", "path": "/internal/v1/audit/events", "eventType": "token.issuance"},
+}
+
+test_audit_exact_producer_tuples[producer] if {
+	some producer, event_type in {"workload-identity-issuer": "token.issuance", "orchestrator": "api.authorization", "tool-gateway": "operation.authorization"}
+	decide("api", change(change(audit_ingestion, "/identity/workloadId", producer), "/request/eventType", event_type)) == common.allowed
+}
+
+test_audit_rejects_unverified_fields[name] if {
+	some name, invalid in {
+		"wrong_producer": change(audit_ingestion, "/identity/workloadId", "tool-gateway"),
+		"wrong_audience": change(audit_ingestion, "/identity/audience", "vio-api-gateway"),
+		"wrong_path": change(audit_ingestion, "/request/path", "/internal/v1/audit/events?x=1"),
+		"wildcard_event": change(audit_ingestion, "/request/eventType", "*"),
+		"secret": add(audit_ingestion, "/request/assignmentCredential", "synthetic"),
+	}
+	decide("api", invalid) == common.denied
+}
+
+handoff_verifier := change(change(api, "/identity/workloadId", "orchestrator"), "/request/path", sprintf("/internal/v1/scans/%s/assignment/handoff/verify", [scan_id]))
+
+test_exact_orchestrator_handoff_verifier if {
+	decide("api", handoff_verifier) == common.allowed
+}
+
+test_handoff_denies_other_caller_and_paths[name] if {
+	some name, invalid in {
+		"issuer": change(handoff_verifier, "/identity/workloadId", "workload-identity-issuer"),
+		"wrong_scan": change(handoff_verifier, "/request/scanId", other_id),
+		"other_method": change(handoff_verifier, "/request/method", "GET"),
+	}
+	decide("api", invalid) == common.denied
+}

@@ -17,6 +17,8 @@ for pair in 'vio-app vio-api-assignment' 'vio-app vio-api-operation-scope' 'vio-
 done
 image=docker.io/library/node:22.20.0-alpine3.21@sha256:f40aebdd0c1959821ab6d72daecafb2cd1d4c9a958e9952c1d71b84d4458f875
 scratch=$(mktemp -d)
+acceptance=${VIO_ACCEPTANCE:-0}
+expiry=$(node -e 'console.log(new Date(Date.now() + 420000).toISOString())')
 cleanup() {
   local status=$? ns
   trap - EXIT
@@ -50,6 +52,9 @@ metadata:
     app.kubernetes.io/name: $workload
 $(if [[ $name == gateway ]]; then printf '%s\n' "    vio.dev/private-assignment: 'enabled'" "    vio.dev/operation-scope: 'enabled'"; fi)
 $(if [[ $name == issuer ]]; then printf '%s\n' "    vio.dev/bootstrap-review: 'enabled'"; fi)
+$(if [[ $acceptance == 1 && $name == gateway ]]; then printf '%s\n' "    vio.dev/accept-handoff: 'enabled'"; fi)
+$(if [[ $acceptance == 1 && $name == orchestrator ]]; then printf '%s\n' "    vio.dev/accept-initiation: 'enabled'"; fi)
+$(if [[ $acceptance == 1 && $name == tool ]]; then printf '%s\n' "    vio.dev/accept-operation: 'enabled'"; fi)
     vio.dev/receiving-fixture: 'true'
     istio.io/dataplane-mode: $mode
 spec:
@@ -69,6 +74,8 @@ spec:
       image: $image
       command: [node, -e, 'setTimeout(() => {}, 480000)']
       env:
+        - {name: VIO_ACCEPTANCE, value: "$acceptance"}
+        - {name: VIO_FIXTURE_EXPIRES, value: "$expiry"}
         - name: POD_IP
           valueFrom: {fieldRef: {fieldPath: status.podIP}}
       resources:
@@ -107,9 +114,15 @@ fi)
 YAML
 }
 pod vio-app gateway api-gateway api-gateway ambient true "vio-orchestrator vio-api-gateway"
-pod vio-app orchestrator orchestrator-agent orchestrator-agent ambient false vio-workload-identity-issuer
-pod vio-platform issuer workload-identity-issuer workload-identity-issuer ambient true vio-api-gateway
-pod vio-platform tool tool-gateway tool-gateway ambient false "vio-api-gateway vio-workload-identity-issuer"
+agent_audiences='vio-workload-identity-issuer'
+audit_audience=
+if [[ $acceptance == 1 ]]; then
+  agent_audiences+=' vio-audit-service vio-api-gateway'
+  audit_audience=' vio-audit-service'
+fi
+pod vio-app orchestrator orchestrator-agent orchestrator-agent ambient false "$agent_audiences"
+pod vio-platform issuer workload-identity-issuer workload-identity-issuer ambient true "vio-api-gateway$audit_audience"
+pod vio-platform tool tool-gateway tool-gateway ambient false "vio-api-gateway vio-workload-identity-issuer$audit_audience"
 pod vio-platform wrong worker-dispatcher tool-gateway ambient false none
 pod vio-platform plain tool-gateway tool-gateway none false none
 for ns in vio-app vio-platform; do
@@ -129,6 +142,9 @@ for binding in 'vio-app gateway' 'vio-app orchestrator' 'vio-platform issuer' 'v
   [[ $digest == "$(shasum -a 256 "$scratch/probe.cjs" | awk '{print $1}')" ]]
 done
 fixture vio-app gateway sh -c 'node /tmp/probe.cjs gateway > /tmp/gateway.log 2>&1 </dev/null &' </dev/null
+if [[ $acceptance == 1 ]]; then
+  fixture vio-app orchestrator sh -c 'node /tmp/probe.cjs serve-initiation > /tmp/initiate.log 2>&1 </dev/null &' </dev/null
+fi
 fixture vio-platform issuer sh -c 'node /tmp/probe.cjs review > /tmp/review.log 2>&1 </dev/null &' </dev/null
 for pair in 'vio-app vio-api-operation-scope' 'vio-platform vio-issuer-bootstrap-review'; do
   read -r ns svc <<< "$pair"
@@ -140,8 +156,30 @@ for pair in 'vio-app vio-api-operation-scope' 'vio-platform vio-issuer-bootstrap
   [[ $tries -lt 30 ]]
 done
 
-fixture vio-app gateway cat /var/run/vio/bootstrap/vio-orchestrator.token |
-  fixture vio-app orchestrator node /tmp/probe.cjs initiate
+if [[ $acceptance == 1 ]]; then
+  for pair in 'vio-app vio-api-handoff' 'vio-app vio-orchestrator-accept'; do
+    read -r ns service <<< "$pair"
+    for ((tries=0; tries<30; tries++)); do
+      if "${kube[@]}" -n "$ns" get endpointslices -l "kubernetes.io/service-name=$service" -o json |
+        jq -e 'any(.items[].endpoints[]?; .conditions.ready)' >/dev/null; then break; fi
+      sleep 1
+    done
+    [[ $tries -lt 30 ]]
+  done
+  for case in valid audience proof scan; do
+    fixture vio-app gateway node /tmp/probe.cjs call-initiation "$case"
+  done
+  fixture vio-app gateway touch /tmp/expired
+  fixture vio-app gateway node /tmp/probe.cjs call-initiation expired
+  fixture vio-app gateway rm /tmp/expired
+  fixture vio-app orchestrator node /tmp/probe.cjs audit-lost-ack
+  for case in audience sensitive wrong-event; do
+    fixture vio-app orchestrator node /tmp/probe.cjs audit-denial "$case"
+  done
+else
+  fixture vio-app gateway cat /var/run/vio/bootstrap/vio-orchestrator.token |
+    fixture vio-app orchestrator node /tmp/probe.cjs initiate
+fi
 fixture vio-app gateway cat /var/run/vio/bootstrap/vio-api-gateway.token |
   fixture vio-app orchestrator node /tmp/probe.cjs wrong-gateway-audience
 
@@ -177,14 +215,65 @@ fixture vio-platform tool node -e '
     .then((response) => { if (response.status !== 401) throw new Error("Wrong audience accepted"); })
     .catch((error) => { console.error(error.message); process.exitCode = 1; });
 ' "http://vio-api-operation-scope.vio-app.svc.cluster.local:3003$scope_path"
+if [[ $acceptance == 1 ]]; then
+  audit_ip=$("${kube[@]}" -n vio-platform get pod vio-47-audit -o jsonpath='{.status.podIP}')
+  orchestrator_ip=$("${kube[@]}" -n vio-app get pod receiver-probe-orchestrator -o jsonpath='{.status.podIP}')
+  for host in vio-audit-ingest.vio-platform.svc.cluster.local "$audit_ip"; do
+    check vio-platform wrong "http://$host:3006/internal/v1/audit/events" blocked
+    check vio-platform plain "http://$host:3006/internal/v1/audit/events" blocked
+  done
+  for host in vio-api-handoff.vio-app.svc.cluster.local "$gateway_ip"; do
+    check vio-platform tool "http://$host:3007${scope_path%scope}handoff/verify" blocked
+    check vio-app orchestrator "http://$host:3007${scope_path%scope}handoff/verify" 401
+  done
+  for host in vio-orchestrator-accept.vio-app.svc.cluster.local "$orchestrator_ip"; do
+    check vio-platform tool "http://$host:3008/internal/v1/scans/initiate" blocked
+  done
+fi
 printf '%s\n' 'Private Service DNS and direct Pod IP isolation passed'
 
-(
-  fixture vio-app orchestrator cat /var/run/vio/bootstrap/vio-workload-identity-issuer.token |
-    fixture vio-platform issuer node /tmp/probe.cjs issue |
-    fixture vio-platform tool node /tmp/probe.cjs receive
-) &
+if [[ $acceptance == 1 ]]; then
+  (umask 077; fixture vio-app orchestrator cat /var/run/vio/bootstrap/vio-workload-identity-issuer.token |
+    fixture vio-platform issuer node /tmp/probe.cjs issue >"$scratch/issued")
+  fixture vio-platform tool node /tmp/probe.cjs receive <"$scratch/issued" &
+else
+  (
+    fixture vio-app orchestrator cat /var/run/vio/bootstrap/vio-workload-identity-issuer.token |
+      fixture vio-platform issuer node /tmp/probe.cjs issue |
+      fixture vio-platform tool node /tmp/probe.cjs receive
+  ) &
+fi
 pipeline=$!
+if [[ $acceptance == 1 ]]; then
+  for ((tries=0; tries<60; tries++)); do
+    if fixture vio-platform tool test -e /tmp/audit-outage-ready </dev/null 2>"$scratch/wait.log"; then break; fi
+    if ! kill -0 "$pipeline" 2>/dev/null; then wait "$pipeline"; exit 1; fi
+    sleep 0.2
+  done
+  [[ $tries -lt 60 ]]
+  fixture vio-app orchestrator node /tmp/probe.cjs remote-receive <"$scratch/issued"
+  rm -f "$scratch/issued"
+  tool_ip=$("${kube[@]}" -n vio-platform get pod receiver-probe-tool -o jsonpath='{.status.podIP}')
+  for host in vio-tool-accept.vio-platform.svc.cluster.local "$tool_ip"; do
+    check vio-platform wrong "http://$host:3009/" blocked
+    check vio-platform plain "http://$host:3009/" blocked
+  done
+  audit_admin() {
+    "${kube[@]}" -n vio-platform exec -i vio-47-audit -c audit -- node /tmp/audit-admin.cjs "$1" <"$VIO_AUDIT_CREDENTIALS"
+  }
+  audit_admin outage
+  fixture vio-platform tool touch /tmp/audit-outage
+  fixture vio-app gateway node /tmp/probe.cjs call-initiation outage
+  fixture vio-app orchestrator cat /var/run/vio/bootstrap/vio-workload-identity-issuer.token |
+    fixture vio-platform issuer node /tmp/probe.cjs issue-outage
+  for ((tries=0; tries<50; tries++)); do
+    if fixture vio-platform tool test -e /tmp/audit-outage-checked </dev/null 2>"$scratch/wait.log"; then break; fi
+    sleep 0.2
+  done
+  [[ $tries -lt 50 ]]
+  audit_admin restore
+  fixture vio-platform tool touch /tmp/audit-restored
+fi
 for ((tries=0; tries<60; tries++)); do
   if fixture vio-platform tool test -e /tmp/receiver-ready </dev/null 2>"$scratch/wait.log"; then break; fi
   if ! kill -0 "$pipeline" 2>/dev/null; then wait "$pipeline"; exit 1; fi
@@ -192,5 +281,6 @@ for ((tries=0; tries<60; tries++)); do
 done
 [[ $tries -lt 60 ]]
 fixture vio-app gateway touch /tmp/revoked
+if [[ $acceptance == 1 ]]; then fixture vio-app gateway node /tmp/probe.cjs call-initiation revoked; fi
 fixture vio-platform tool touch /tmp/recheck
 wait "$pipeline"

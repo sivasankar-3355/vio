@@ -77,3 +77,33 @@ decision := common.allowed if {
 	common.eligible_assignment(assignment.status, assignment.expiresAt)
 	common.permitted("api", identity.workloadId, "POST /internal/v1/scans/initiate", req.destination, identity.audience)
 }
+
+# The handoff verifier still checks the assignment proof and INITIALIZING state.
+decision := common.allowed if {
+	ctx := common.context("api")
+	common.shape(ctx, {"identity", "request"}, set())
+	identity := ctx.identity
+	req := ctx.request
+	common.shape(identity, {"kind", "workloadId", "audience"}, set())
+	identity.kind == "kubernetes-tokenreview"
+	common.shape(req, {"destination", "method", "path", "scanId"}, set())
+	common.uuid(req.scanId)
+	req.method == "POST"
+	req.path == sprintf("/internal/v1/scans/%s/assignment/handoff/verify", [req.scanId])
+	common.permitted("api", identity.workloadId, "POST /internal/v1/scans/:scanId/assignment/handoff/verify", req.destination, identity.audience)
+}
+
+# Audit authorizes each producer/event-type tuple without receiving event contents.
+decision := common.allowed if {
+	ctx := common.context("api")
+	common.shape(ctx, {"identity", "request"}, set())
+	identity := ctx.identity
+	req := ctx.request
+	common.shape(identity, {"kind", "workloadId", "audience"}, set())
+	identity.kind == "kubernetes-tokenreview"
+	common.shape(req, {"destination", "method", "path", "eventType"}, set())
+	req.method == "POST"
+	req.path == "/internal/v1/audit/events"
+	is_string(req.eventType)
+	common.permitted("api", identity.workloadId, sprintf("POST /internal/v1/audit/events %s", [req.eventType]), req.destination, identity.audience)
+}

@@ -547,6 +547,26 @@ describe('operation receiver with independent live authority', () => {
     },
   });
 
+  it('reports failed token authentication using the registered audit event', async () => {
+    const read = vi.fn<typeof readOperationAuthority>();
+    const evaluate = vi.fn<typeof evaluateOperation>();
+    const audit = vi
+      .fn<Parameters<typeof createOperationReceiver>[1]>()
+      .mockResolvedValue(undefined);
+    expect(await receive('invalid.fixture.token', read, evaluate, undefined, audit)).toBe(401);
+    expect(read).not.toHaveBeenCalled();
+    expect(evaluate).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: 'workload.authentication',
+        category: 'workload-authentication',
+        action: 'authenticate-workload',
+        decision: 'DENY',
+        actor: { verification: 'unverified' },
+      }),
+    );
+  });
+
   it('rechecks the same JWT and request on every retry, and denies after revocation', async () => {
     const credential = await sign();
     const read = vi

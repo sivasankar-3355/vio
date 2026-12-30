@@ -56,3 +56,26 @@ npm run test:metadata:integration
 Calico filters network reachability and the mesh checks workload identities. The application then validates the audience and current assignment independently. Kubernetes projected audiences and bound-token revocation are described in the [ServiceAccount projection documentation](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/). The cluster outcomes here come from the local tests.
 
 Module 4.7 does not activate live issuance, worker dispatch, Redis or A2A. Leave those gates in place while the unresolved runtime checks and dependency review remain open.
+
+## 29 December 2026 recheck
+
+The approved Kind regression runner passed again on `kind-security-lab` at code baseline `32cefe6`. The Kubernetes 1.37.0 node was Ready, Calico was available and not degraded, and Istiod, Istio CNI, ztunnel, OPA and the OPA waypoint were healthy. The 777 effective RBAC checks, projected token audience and deleted-Pod checks, OPA isolation probes, and receiver fixture with assignment revocation passed. The runner removed its disposable resources. All three private bootstrap Services had no ready endpoints outside the probes.
+
+The pinned OPA 1.23.3 image passed strict validation and 131 native tests with 100% line coverage. Separately, disposable MongoDB and loopback Redis passed 31 integration tests, and MongoDB audit and memory persistence passed six. MongoDB was returned to its prior stopped state. The offline suites passed 102 execution and 49 metadata tests after the audit event compatibility and insert acknowledgement fixes. The execution suite skipped the separate opt-in Dispatcher Kind dry run.
+
+This recheck used an in-process acknowledgement and preceded the live acceptance below. The operator subsequently approved the [Module 4.7 contracts](runtime-security-release-plan.md#approved-module-47-acceptance-design). Module 9 remains on hold.
+
+
+## Module 4.7 runtime acceptance on Kind
+
+The two [acceptance runners](../infrastructure/istio/workload-acceptance/README.md) passed on `kind-security-lab` using synthetic assignment state and ephemeral credentials. Real in-cluster HTTP receivers, TokenReview, OPA, journaled MongoDB and TLS Redis enforced their respective boundaries.
+
+| Boundary | Observed result |
+| --- | --- |
+| Audit delivery | Passed. Inspection found 15 acknowledged rows. A lost acknowledgement generated two rows with matching producer event and request IDs. Wrong audience, an unapproved event type, unexpected credential fields, and unauthorized Service and Pod access were denied. The runtime identity could not read, update or delete audit records. |
+| Failure handling | Passed. Removing the disposable database writer role made the actual Audit endpoint unable to acknowledge. Initiation and operation receivers refused protected success. The Issuer withheld its synthetic token. The write privilege was restored only in the disposable database. |
+| Receiver authorization | Passed. The Gateway reached the Orchestrator and the Orchestrator reached the private Tool Gateway authorization stub. Wrong audience, proof, scan, target, expiry and revocation cases were rejected. The same JWT was rejected after revocation. No workflow or queue publication was attached. |
+| Redis isolation | Passed. Certificate validation, TLS-only TCP, paired ACL passwords and command/key restrictions were exercised. A disposable BullMQ publish, claim and completion succeeded. Agents, a worker and an unrelated platform account could not complete TLS through the Service or Pod IP. |
+| Cleanup | Passed. The previous OPA policy mount was restored. The acceptance resources and temporary Redis namespace were removed. Local MongoDB returned to its stopped state. |
+
+Native OPA 1.23.3 passed 143 tests with 100% line coverage. The guarded MongoDB audit schema upgrade passed with existing records and insert-only permissions. Live scan initiation, credential issuance, queue consumption and worker dispatch remain disabled. Modules 5–8 retain their separate runtime gates.

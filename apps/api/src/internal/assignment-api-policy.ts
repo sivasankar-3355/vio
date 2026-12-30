@@ -1,4 +1,8 @@
-import { DISPATCHER_SCOPE_ROUTE, OPERATION_SCOPE_ROUTE } from '@vio/shared-types';
+import {
+  ASSIGNMENT_HANDOFF_VERIFY_ROUTE,
+  DISPATCHER_SCOPE_ROUTE,
+  OPERATION_SCOPE_ROUTE,
+} from '@vio/shared-types';
 import { z } from 'zod';
 import { gatewayBootstrapAudience } from './issuer-bootstrap';
 
@@ -14,11 +18,12 @@ const responseSchema = z.strictObject({
 
 async function authorize(
   scanId: string,
-  workloadId: 'workload-identity-issuer' | 'tool-gateway' | 'worker-dispatcher',
+  workloadId: 'workload-identity-issuer' | 'tool-gateway' | 'worker-dispatcher' | 'orchestrator',
   route:
     | typeof assignmentVerificationRoute
     | typeof OPERATION_SCOPE_ROUTE
-    | typeof DISPATCHER_SCOPE_ROUTE,
+    | typeof DISPATCHER_SCOPE_ROUTE
+    | typeof ASSIGNMENT_HANDOFF_VERIFY_ROUTE,
 ) {
   const signal = AbortSignal.timeout(3000);
   try {
@@ -90,4 +95,8 @@ export function authorizeOperationScope(scanId: string) {
 
 export function authorizeDispatcherScope(scanId: string) {
   return authorize(scanId, 'worker-dispatcher', DISPATCHER_SCOPE_ROUTE);
+}
+
+export function authorizeAssignmentHandoff(scanId: string) {
+  return authorize(scanId, 'orchestrator', ASSIGNMENT_HANDOFF_VERIFY_ROUTE);
 }

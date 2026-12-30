@@ -503,7 +503,10 @@ export const validators = {
           ],
         },
         correlation: {
-          ...object({}, { requestId: uuid, traceId: text(32, '^(?!0{32}\\z)[0-9a-f]{32}\\z') }),
+          ...object(
+            {},
+            { eventId: uuid, requestId: uuid, traceId: text(32, '^(?!0{32}\\z)[0-9a-f]{32}\\z') },
+          ),
           minProperties: 1,
         },
         resource: {
@@ -572,3 +575,7 @@ export const validators = {
     ],
   ),
 };
+
+export const previousAuditEventValidator = structuredClone(validators.audit_events);
+delete previousAuditEventValidator.$and.find((condition) => condition.$jsonSchema).$jsonSchema
+  .properties.correlation.properties.eventId;

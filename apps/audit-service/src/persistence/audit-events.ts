@@ -40,6 +40,7 @@ const actorSchema = z.discriminatedUnion('verification', [
 ]);
 const correlation = z
   .strictObject({
+    eventId: uuid.optional(),
     requestId: uuid.optional(),
     traceId: z
       .string()
@@ -48,7 +49,10 @@ const correlation = z
       .refine((id) => !/^0+$/.test(id))
       .optional(),
   })
-  .refine((value) => value.requestId !== undefined || value.traceId !== undefined);
+  .refine(
+    (value) =>
+      value.eventId !== undefined || value.requestId !== undefined || value.traceId !== undefined,
+  );
 const resource = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('scan'), scanId: uuid }),
   z.strictObject({ kind: z.literal('execution'), executionId: uuid }),
@@ -84,7 +88,7 @@ const requiresDecision = new Set<AuditEventType>([
   'policy.failure',
 ]);
 
-const eventInput = z.strictObject({
+export const auditEventInput = z.strictObject({
   type: z.enum(Object.keys(AUDIT_EVENT_CATEGORIES).filter(isEventType)),
   scanId: uuid.optional(),
   executionId: uuid.optional(),
@@ -124,7 +128,7 @@ export function createAuditEventWriter(connection: Pick<Connection, 'db'>) {
           actor: actorSchema.optional(),
         })
         .safeParse(identity);
-      const parsed = eventInput.safeParse(input);
+      const parsed = auditEventInput.safeParse(input);
       if (!context.success || !parsed.success) {
         throw new AuditStoreError('INVALID_AUDIT_EVENT', 'Invalid audit event');
       }
@@ -162,7 +166,13 @@ export function createAuditEventWriter(connection: Pick<Connection, 'db'>) {
         recordedAt: new Date(),
       };
       try {
-        await events.insertOne({ ...data, _id: eventId });
+        const result = await events.insertOne(
+          { ...data, _id: eventId },
+          { writeConcern: { w: 1, journal: true } },
+        );
+        if (!result.acknowledged) {
+          throw new AuditStoreError('AUDIT_STORAGE_ERROR', 'Audit storage unavailable');
+        }
         return { ...data, eventId };
       } catch (error) {
         if (error instanceof mongo.MongoServerError && error.code === 11000) {

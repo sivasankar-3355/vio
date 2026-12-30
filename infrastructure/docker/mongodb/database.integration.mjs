@@ -23,6 +23,7 @@ import {
 } from '../../../apps/finding-processing/test/fixtures';
 import { provisionDatabase, roles } from './database-provisioning.mjs';
 import {
+  previousAuditEventValidator,
   previousExecutionAuthorizationValidator,
   previousScanValidator,
   previousExecutionStateValidator,
@@ -778,6 +779,25 @@ it('upgrades the execution grant validator without rewriting legacy approvals', 
       approval: { assignmentId: 'invalid' },
     }),
   ).rejects.toMatchObject({ code: 121 });
+});
+
+it('adds the audit delivery ID without changing legacy audit records or writer permissions', async () => {
+  const name = 'audit_events';
+  const writer = collection(auditRole, name);
+  const legacy = { ...fixtures.audit_events[1], _id: randomUUID() };
+  const delivered = {
+    ...legacy,
+    _id: randomUUID(),
+    correlation: { eventId: randomUUID(), requestId: randomUUID() },
+  };
+  await admin.command({ collMod: name, validator: previousAuditEventValidator });
+  await writer.insertOne(legacy);
+  await expect(writer.insertOne(delivered)).rejects.toMatchObject(invalid);
+  await provisionDatabase(admin);
+  await provisionDatabase(admin);
+  await expect(writer.insertOne(delivered)).resolves.toMatchObject({ acknowledged: true });
+  await expect(writer.findOne({ _id: legacy._id })).rejects.toMatchObject(denied);
+  expect(await admin.collection(name).findOne({ _id: legacy._id })).toEqual(legacy);
 });
 
 it.runIf(Boolean(process.env.VIO_TEST_REDIS_PORT))(

@@ -1,6 +1,6 @@
 {
   "vio_permissions": {
-    "revision": "vio-4.6.6",
+    "revision": "vio-4.7",
     "grants": [
       {
         "category": "credential_issuance",
@@ -141,6 +141,41 @@
         "action": "POST /internal/v1/scans/initiate",
         "destination": "orchestrator",
         "audience": "vio-orchestrator"
+      },
+      {
+        "category": "api",
+        "workload": "orchestrator",
+        "action": "POST /internal/v1/scans/:scanId/assignment/handoff/verify",
+        "destination": "api",
+        "audience": "vio-api-gateway"
+      },
+      {
+        "category": "api",
+        "workload": "workload-identity-issuer",
+        "action": "POST /internal/v1/audit/events token.issuance",
+        "destination": "audit-service",
+        "audience": "vio-audit-service"
+      },
+      {
+        "category": "api",
+        "workload": "tool-gateway",
+        "action": "POST /internal/v1/audit/events operation.authorization",
+        "destination": "audit-service",
+        "audience": "vio-audit-service"
+      },
+      {
+        "category": "api",
+        "workload": "tool-gateway",
+        "action": "POST /internal/v1/audit/events workload.authentication",
+        "destination": "audit-service",
+        "audience": "vio-audit-service"
+      },
+      {
+        "category": "api",
+        "workload": "orchestrator",
+        "action": "POST /internal/v1/audit/events api.authorization",
+        "destination": "audit-service",
+        "audience": "vio-audit-service"
       }
     ]
   }

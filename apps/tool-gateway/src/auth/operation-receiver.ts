@@ -42,12 +42,12 @@ export function createOperationReceiver(
 ) {
   const auth = createWorkloadAuthentication(verify, async (unavailable) => {
     await recordEvent({
-      type: 'operation.authorization',
-      category: 'authorization',
+      type: 'workload.authentication',
+      category: 'workload-authentication',
       producer: { workloadId: 'tool-gateway', component: 'tool-gateway' },
       actor: { verification: 'unverified' },
       correlation: { requestId: randomUUID() },
-      action: 'evaluate-policy',
+      action: 'authenticate-workload',
       decision: 'DENY',
       reasonCode: unavailable ? 'POLICY_UNAVAILABLE' : 'AUTHENTICATION_FAILED',
       occurredAt: new Date(),

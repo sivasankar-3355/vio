@@ -36,6 +36,7 @@ export type AuditResourceReference =
   | Readonly<{ kind: 'memory'; memoryId: MemoryId }>;
 
 export interface AuditCorrelation {
+  readonly eventId?: AuditEventId;
   readonly requestId?: string;
   readonly traceId?: string;
 }

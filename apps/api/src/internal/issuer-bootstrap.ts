@@ -4,13 +4,12 @@ import type { IncomingMessage } from 'node:http';
 import { z } from 'zod';
 
 export const gatewayBootstrapAudience = 'vio-api-gateway';
-const namespace = 'vio-platform';
 const token = z
   .string()
   .max(8192)
   .regex(/^[\w-]+\.[\w-]+\.[\w-]+$/)
   .refine((value) => !/\s/.test(value));
-const verifiedReview = (account: string) =>
+const verifiedReview = (account: string, namespace: string) =>
   z.object({
     apiVersion: z.literal('authentication.k8s.io/v1'),
     kind: z.literal('TokenReview'),
@@ -91,8 +90,12 @@ async function review(callerToken: string): Promise<unknown> {
   });
 }
 
-function createVerifier(account: string, reviewToken: (token: string) => Promise<unknown>) {
-  const response = verifiedReview(account);
+function createVerifier(
+  account: string,
+  reviewToken: (token: string) => Promise<unknown>,
+  namespace = 'vio-platform',
+) {
+  const response = verifiedReview(account, namespace);
   return async (authorization: readonly string[]) => {
     const match = authorization.length === 1 && /^Bearer ([^\s]+)$/i.exec(authorization[0]);
     const parsed = token.safeParse(match ? match[1] : undefined);
@@ -117,4 +120,8 @@ export function createToolGatewayBootstrapVerifier(reviewToken = review) {
 
 export function createDispatcherBootstrapVerifier(reviewToken = review) {
   return createVerifier('worker-dispatcher', reviewToken);
+}
+
+export function createOrchestratorBootstrapVerifier(reviewToken = review) {
+  return createVerifier('orchestrator-agent', reviewToken, 'vio-app');
 }

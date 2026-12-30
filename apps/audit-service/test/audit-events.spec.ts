@@ -39,7 +39,9 @@ describe('append-only audit persistence', () => {
       schemaVersion: 1,
     });
     expect(record.recordedAt.getTime()).toBeGreaterThan(event.occurredAt.getTime());
-    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ _id: record.eventId }));
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ _id: record.eventId }), {
+      writeConcern: { w: 1, journal: true },
+    });
   });
 
   it('records authentication denial before a scan is established without recording a raw identity claim', async () => {
@@ -102,5 +104,13 @@ describe('append-only audit persistence', () => {
     const { writer, insert } = setup();
     insert.mockRejectedValueOnce(new Error('synthetic private diagnostic'));
     await expect(writer.append(identities, event)).rejects.toThrow(/^Audit storage unavailable$/);
+  });
+
+  it('fails closed when MongoDB does not acknowledge the insert', async () => {
+    const { writer, insert } = setup();
+    insert.mockResolvedValueOnce({ acknowledged: false, insertedId: new mongo.ObjectId() });
+    await expect(writer.append(identities, event)).rejects.toMatchObject({
+      code: 'AUDIT_STORAGE_ERROR',
+    });
   });
 });
