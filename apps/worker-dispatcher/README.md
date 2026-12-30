@@ -39,3 +39,8 @@ kubectl --context kind-security-lab apply --dry-run=server -k infrastructure/ist
 ```
 
 The [private contract](../../docs/internal-api-contracts.md#module-6-dispatcher-scope-and-worker-binding) is unmounted. No runtime consumer, Kubernetes create client or worker credential signer is wired. The fixture observation adapter compares the exact template. Live reconciliation must account for Kubernetes defaults and reject incompatible mutations before adopting any observation. Actual worker images, Job and Pod RBAC, Vio-specific admission and network isolation, worker mesh transport, audit delivery, worker credential policy, terminal reconciliation and cleanup remain runtime gates. A successful Job exit must never substitute for confirmed result processing.
+
+
+## Disposable Kind acceptance
+
+The [Kind runner](../../infrastructure/kubernetes/overlays/kind/dispatcher-acceptance/README.md) verified a single approved no-op Job through temporary impersonated Dispatcher permissions, enforcing admission, a duplicate-create conflict and owner UID checks. It removed the fixture and revoked the permissions. The test uses the original create response to verify the UID, and the runtime recovery contract for a lost response remains open. Live queue integration and worker authorization stay disabled.
