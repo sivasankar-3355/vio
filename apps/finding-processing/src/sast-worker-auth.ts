@@ -12,7 +12,7 @@ import { jwtVerify } from 'jose';
 import { z } from 'zod';
 
 const id = z.uuidv4().refine((value) => value === value.toLowerCase());
-const shape = z.strictObject({
+export const sastWorkerAuthority = z.strictObject({
   scanId: id,
   executionId: id,
   assignmentId: id,
@@ -38,7 +38,7 @@ const claims = z.strictObject({
   exp: z.int().positive(),
   jti: id,
   action: z.enum(WORKER_TOKEN_ACTIONS),
-  binding: shape,
+  binding: sastWorkerAuthority,
 });
 const header = z.strictObject({
   alg: z.literal('RS256'),
@@ -84,7 +84,7 @@ export function createSastWorkerAuthorizer(
         accepted.exp > Math.floor(Date.parse(accepted.binding.expiresAt) / 1000)
       )
         return null;
-      const current = shape.parse(await read(accepted.binding.executionId));
+      const current = sastWorkerAuthority.parse(await read(accepted.binding.executionId));
       if (
         Date.parse(current.expiresAt) <= Date.now() ||
         !isDeepStrictEqual(current, accepted.binding)

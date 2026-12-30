@@ -18,9 +18,13 @@ Finding Processing validates the bounded result body, persists the canonical san
 
 ```sh
 bash workers/sast/verify-kind.sh
+# Run separately on an idle kind-security-lab with the existing OPA waypoint ready.
+bash infrastructure/istio/workload-acceptance/verify-receivers.sh sast
 # Run separately with the existing local test MongoDB available.
 bash workers/sast/verify-results-queue.sh
 npm run verify
 ```
 
-The Kind test has one synthetic SAST Job and no scanner network access. Its archive is mounted read-only by the operator for that run. The lab separately verifies the exact Pod-bound ServiceAccount token through the Issuer's existing TokenReview RBAC and checks wrong-audience denial. The protected HTTP path is exercised on loopback with real signing, OPA, restricted MongoDB/GridFS and an isolated Redis producer. Scope, Kubernetes authentication responses and audit acknowledgement are supplied by fixture boundaries in the loopback test. The private endpoints remain unmounted in normal service startup. Full Kind acceptance still needs the authenticated Dispatcher and Gateway callbacks, Issuer and receiver listeners, required audit and restricted artifact transport verified together under the intended mesh paths.
+The Kind test has one synthetic SAST Job and no scanner network access. Its archive is mounted read-only by the operator for that run. The lab separately verifies the exact Pod-bound ServiceAccount token through the Issuer's existing TokenReview RBAC and checks wrong-audience denial. The protected HTTP path is exercised on loopback with real signing, OPA, restricted MongoDB/GridFS and an isolated Redis producer. Scope, Kubernetes authentication responses and audit acknowledgement are supplied by fixture boundaries in the loopback test. The [connected Kind fixture](../../infrastructure/istio/workload-acceptance/README.md#connected-module-10-fixture) also passed with real Pod-bound TokenReview, mesh-protected Dispatcher and Gateway callbacks, independent OPA decisions and six journaled audit events. The fixture supplied synthetic scan and execution state using Job and Pod UIDs read from Kubernetes. Its worker could reach DNS and the two private listeners. Requests to the Kubernetes API, OPA and Dispatcher failed. The receiver refused a different artifact, wrong action and revoked assignment. A duplicate result reused the same sanitized report and left one reference-only Redis job. A conflicting retry failed.
+
+Cleanup removed the test resources and restored the previous OPA policy mount, arguments and worker namespace labels. Normal service startup leaves the private endpoints unmounted. The fixture uses loopback MongoDB and Redis inside the receiving Pod. Production transport to those stores, ongoing queue consumption, live workloads and report normalization remain separate acceptance work.

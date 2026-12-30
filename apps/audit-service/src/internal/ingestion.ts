@@ -8,6 +8,7 @@ const path = '/internal/v1/audit/events';
 const producers = new Map([
   ['system:serviceaccount:vio-platform:workload-identity-issuer', 'workload-identity-issuer'],
   ['system:serviceaccount:vio-platform:tool-gateway', 'tool-gateway'],
+  ['system:serviceaccount:vio-platform:finding-processing', 'finding-processing'],
   ['system:serviceaccount:vio-app:orchestrator-agent', 'orchestrator'],
 ]);
 const authenticatedReview = z.object({

@@ -34,6 +34,7 @@ spec:
             - /policies/credential_issuance.rego
             - /policies/operation.rego
             - /policies/api.rego
+            - /policies/sast_worker.rego
             - /policies/a2a.rego
             - /policies/http_authz.rego
             - /policies/health.rego

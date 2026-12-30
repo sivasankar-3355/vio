@@ -1,6 +1,6 @@
 {
   "vio_permissions": {
-    "revision": "vio-10-fixture",
+    "revision": "vio-10-connected-fixture",
     "grants": [
       {
         "category": "credential_issuance",
@@ -225,6 +225,20 @@
         "action": "result:submit",
         "destination": "finding-processing",
         "audience": "vio-finding-processing"
+      },
+      {
+        "category": "api",
+        "workload": "finding-processing",
+        "action": "POST /internal/v1/audit/events artifact.access",
+        "destination": "audit-service",
+        "audience": "vio-audit-service"
+      },
+      {
+        "category": "api",
+        "workload": "finding-processing",
+        "action": "POST /internal/v1/audit/events scanner.result-validation",
+        "destination": "audit-service",
+        "audience": "vio-audit-service"
       }
     ]
   }

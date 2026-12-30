@@ -44,7 +44,7 @@ async function main() {
         [method === 'outage' ? 'revokeRolesFromUser' : 'grantRolesToUser']: role,
         roles,
       });
-    } else if (method === 'verify') {
+    } else if (method === 'verify' || method === 'verify-sast') {
       const events = await db.collection('audit_events').find().limit(60).toArray();
       const key = (event: {
         producer?: { workloadId?: string };
@@ -52,19 +52,41 @@ async function main() {
         decision?: string;
       }) => [event.producer?.workloadId, event.type, event.decision].join(':');
       const actual = new Set(events.map(key));
-      for (const expected of [
-        'orchestrator:api.authorization:ALLOW',
-        'orchestrator:api.authorization:DENY',
-        'tool-gateway:operation.authorization:ALLOW',
-        'tool-gateway:operation.authorization:DENY',
-        'workload-identity-issuer:token.issuance:ALLOW',
-      ])
-        assert(actual.has(expected), 'Missing durable event');
+      if (method === 'verify')
+        for (const expected of [
+          'orchestrator:api.authorization:ALLOW',
+          'orchestrator:api.authorization:DENY',
+          'tool-gateway:operation.authorization:ALLOW',
+          'tool-gateway:operation.authorization:DENY',
+          'workload-identity-issuer:token.issuance:ALLOW',
+        ])
+          assert(actual.has(expected), 'Missing durable event');
       assert(
         events.every(
           (event) => event.correlation?.eventId && event.correlation?.requestId && !event.actor,
         ),
       );
+      if (method === 'verify-sast') {
+        for (const expected of [
+          'workload-identity-issuer:token.issuance:ALLOW',
+          'finding-processing:artifact.access:ALLOW',
+          'finding-processing:scanner.result-validation:ALLOW',
+        ])
+          assert(actual.has(expected), 'Missing journaled SAST audit event');
+        assert(
+          events.every(
+            (event) =>
+              event.scanId === events[0].scanId && event.executionId === events[0].executionId,
+          ),
+        );
+        assert(
+          !/assignmentCredential|credentialHash|eyJ[A-Za-z0-9_-]+\.|Bearer /i.test(
+            JSON.stringify(events),
+          ),
+        );
+        console.log(`Verified ${events.length} journaled SAST audit events for one execution`);
+        return;
+      }
       const duplicates = events.filter(
         (event) => event.correlation?.eventId === '55555555-5555-4555-8555-555555555555',
       );

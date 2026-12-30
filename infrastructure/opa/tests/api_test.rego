@@ -106,6 +106,17 @@ test_audit_exact_producer_tuples[producer] if {
 	decide("api", change(change(audit_ingestion, "/identity/workloadId", producer), "/request/eventType", event_type)) == common.allowed
 }
 
+finding_audit := change(audit_ingestion, "/identity/workloadId", "finding-processing")
+
+test_finding_processing_audit[event_type] if {
+	some event_type in {"artifact.access", "scanner.result-validation"}
+	decide("api", change(finding_audit, "/request/eventType", event_type)) == common.allowed
+}
+
+test_finding_processing_cannot_report_token_issuance if {
+	decide("api", finding_audit) == common.denied
+}
+
 test_audit_rejects_unverified_fields[name] if {
 	some name, invalid in {
 		"wrong_producer": change(audit_ingestion, "/identity/workloadId", "tool-gateway"),

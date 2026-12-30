@@ -5,6 +5,11 @@ kube=(kubectl --context kind-security-lab --request-timeout=35s)
 [[ $(kubectl config current-context) == kind-security-lab ]]
 [[ $(kind get clusters | awk '$0=="security-lab"') == security-lab ]]
 dir=infrastructure/istio/workload-acceptance
+mode=${1:-receivers}
+[[ "$mode" == receivers || "$mode" == sast ]]
+if [[ $mode == sast ]]; then
+  node_modules/.bin/tsc -p "$dir/sast/tsconfig.json"
+fi
 scratch=$(mktemp -d)
 chmod 700 "$scratch"
 name=vio-47-acceptance-policies
@@ -13,8 +18,17 @@ old=$("${kube[@]}" -n vio-platform get deployment vio-opa -o jsonpath='{.spec.te
 [[ "$old" == vio-opa-policies-* ]]
 [[ -z $("${kube[@]}" -n vio-platform get configmap "$name" --ignore-not-found -o name) ]]
 [[ -z $("${kube[@]}" -n vio-platform get pod "$audit" --ignore-not-found -o name) ]]
-python3 "$dir/resources.py" receivers >"$scratch/resources.json"
+python3 "$dir/resources.py" "$mode" >"$scratch/resources.json"
 [[ -z $("${kube[@]}" get -f "$scratch/resources.json" --ignore-not-found -o name) ]]
+original_args=$("${kube[@]}" -n vio-platform get deployment vio-opa -o json | jq -ce '.spec.template.spec.containers[] | select(.name=="opa") | .args')
+fixture_args=$(jq -ce 'if index("/policies/sast_worker.rego") then . else . + ["/policies/sast_worker.rego"] end' <<<"$original_args")
+patch_opa() {
+  local patch
+  patch=$(jq -cn --arg cm "$1" --argjson args "$2" '{spec:{template:{spec:{
+    volumes:[{name:"policy",configMap:{name:$cm}}],containers:[{name:"opa",args:$args}]
+  }}}}')
+  "${kube[@]}" -n vio-platform patch deployment vio-opa --type=strategic -p "$patch" >/dev/null
+}
 patched=0
 created=0
 cleanup() {
@@ -22,14 +36,14 @@ cleanup() {
   trap - EXIT
   set +e
   if [[ $patched == 1 ]]; then
-    "${kube[@]}" -n vio-platform patch deployment vio-opa --type=strategic -p "{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"policy\",\"configMap\":{\"name\":\"$old\"}}]}}}}" >/dev/null
-    "${kube[@]}" -n vio-platform rollout status deployment/vio-opa --timeout=90s
+    patch_opa "$old" "$original_args" || status=1
+    "${kube[@]}" -n vio-platform rollout status deployment/vio-opa --timeout=90s || status=1
   fi
   if [[ $created == 1 ]]; then
-    "${kube[@]}" -n vio-platform delete pod "$audit" --ignore-not-found --timeout=30s
-    "${kube[@]}" -n vio-platform delete secret "$audit" --ignore-not-found
-    "${kube[@]}" -n vio-platform delete configmap "$name" --ignore-not-found
-    "${kube[@]}" delete -f "$scratch/resources.json" --ignore-not-found
+    "${kube[@]}" -n vio-platform delete pod "$audit" --ignore-not-found --timeout=30s || status=1
+    "${kube[@]}" -n vio-platform delete secret "$audit" --ignore-not-found || status=1
+    "${kube[@]}" -n vio-platform delete configmap "$name" --ignore-not-found || status=1
+    "${kube[@]}" delete -f "$scratch/resources.json" --ignore-not-found || status=1
   fi
   rm -rf "$scratch"
   return "$status"
@@ -42,7 +56,7 @@ trap 'exit 143' TERM
 created=1
 "${kube[@]}" create -f "$scratch/resources.json"
 "${kube[@]}" -n vio-platform create configmap "$name" --from-file=infrastructure/opa/policies
-"${kube[@]}" -n vio-platform patch deployment vio-opa --type=strategic -p "{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"policy\",\"configMap\":{\"name\":\"$name\"}}]}}}}" >/dev/null
+patch_opa "$name" "$fixture_args"
 patched=1
 "${kube[@]}" -n vio-platform rollout status deployment/vio-opa --timeout=90s
 openssl rand -hex 32 >"$scratch/admin"
@@ -131,5 +145,10 @@ for permission in 'get secrets' 'create pods' 'create serviceaccounts/token' 'cr
   if "${kube[@]}" -n vio-platform auth can-i "$verb" "$resource" --as system:serviceaccount:vio-platform:audit-service --quiet; then exit 1; fi
 done
 export VIO_ACCEPTANCE=1 VIO_VERIFY_DEPLOYED_ONLY=1 VIO_AUDIT_CREDENTIALS="$scratch/credentials"
-bash infrastructure/istio/receiving-mesh/verify-kind.sh
-audit_admin verify
+if [[ $mode == sast ]]; then
+  bash workers/sast/verify-connected-kind.sh
+  audit_admin verify-sast
+else
+  bash infrastructure/istio/receiving-mesh/verify-kind.sh
+  audit_admin verify
+fi
