@@ -44,7 +44,8 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 7 runtime acceptance | Pending | Live checkout, worker transport and artifact access remain gated |
 | 8 implementation | Verified with isolated fixtures | Deterministic, bounded repository inventory and evidence reports |
 | 8 runtime acceptance | Pending | Authenticated A2A delegation, protected snapshot read and live receiver acceptance |
-| 9 | On hold | Orchestrator work is paused while runtime security gates are addressed |
+| 9 implementation | Verified with isolated fixtures | Assignment-bound workflow, deterministic planning, bounded advisory ordering and coverage reconciliation |
+| 9 runtime acceptance | Pending | Authenticated A2A and result paths, persistent admission, live model and worker gates |
 | 10–17 | Pending | Scanner implementation through end-to-end security testing and threat model validation |
 
 Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synthetic integration criteria. Live credential issuance is gated on authenticated audit delivery. Module 4.6.6 meets its synthetic receiver criteria. Deployed key trust, live initiation and authenticated audit delivery remain gated.
@@ -102,6 +103,14 @@ Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synth
 - Workspace verification passed formatting, lint, type checking, builds, seven Nx test tasks and 283 standalone cases. After tightening commit validation, the affected formatting, lint, type checks and all 13 inventory tests passed. The opt-in Kind dry run and live integration suites were outside this fixture-only module.
 - No live A2A, issuance, protected artifact access, OPA grant, architecture change, database change, service or dependency was introduced. The dependency audit reported 15 development entries, including four high, and zero production entries.
 - The [delegation proposal](docs/repository-intelligence-delegation.md) requires separate approval. The [runtime plan before Module 9](docs/runtime-security-release-plan.md#repository-intelligence-release-gates-before-module-9) consolidates the audit, receiver, Redis, Dispatcher, checkout and artifact gates with authenticated delegation and isolated Kind acceptance.
+
+## Orchestrator fixture workflow
+
+- Added the [isolated Module 9 workflow](apps/orchestrator/README.md) over the existing Gateway lifecycle. It accepts a verified handoff during `INITIALIZING`, requires exact checkout and inventory associations, then requests `RUNNING` through a conditional fixture adapter. A bounded advisory response can order already eligible scanner actions. The model sees fixed enums only.
+- Tracks sequential operations, one fresh scoped credential per attempt and an idempotency key through explicit transient retries. Only trusted processed results count as coverage. Expired or revoked assignments, unrelated results, failed transitions and ambiguous timeouts block additional work. Duplicate admission prevention is confined to the bounded fixture instance.
+- Workspace verification passed formatting, lint, all type checks, seven Nx test targets, 296 standalone tests and 12 build targets. The opt-in Dispatcher Kind dry run was skipped. No live Ollama, A2A, checkout, scanner, queue or cluster service was invoked.
+- The full dependency audit reported 16 findings (7 low, 5 moderate, 4 high). The production-only audit reported one moderate Mongoose advisory and zero high or critical findings. The advisory affects the pinned 9.13.4 and lists 9.13.5 as patched. [Upstream advisory](https://github.com/advisories/GHSA-5cx5-32j5-vrmm)
+- Module 9 runtime acceptance and Module 10 are gated on authorized Dispatcher runtime and the worker snapshot and result contracts. The [next approval proposal](docs/runtime-security-release-plan.md#next-approval-for-live-acceptance) limits the first step to a disposable Kind no-op Job.
 
 ## Receiving-service enforcement
 

@@ -34,7 +34,7 @@ The operator approved all three boundaries for Module 4.7 acceptance with synthe
 3. Approve the [Repository Intelligence delegation contract](repository-intelligence-delegation.md). Review exact endpoints, audiences, credential binding, replay handling and independent PEPs before creating permissions. Extend centralized OPA policies only after the invocation and artifact-read prerequisites are agreed. No new service or collection is assumed.
 4. Run one controlled Kind checkout and authorized inventory against disposable data. Verify that the live report names the bound artifact and that wrong scans, commits, assignments, callers, audiences and actions cannot read it. Demonstrate fail-closed handling of audit, authority, OPA and storage outages. Record Module 8 runtime acceptance separately when this evidence exists.
 
-Module 9 remains on hold under the current approval. These gates do not authorize an Orchestrator runtime, model-based scan planning or scanner execution.
+Module 9 has an isolated, deterministic workflow and model-advice fixture. Production orchestration, protected transport and worker launch still require these runtime approvals.
 
 ## Decisions that need approval
 
@@ -45,3 +45,11 @@ Module 9 remains on hold under the current approval. These gates do not authoriz
 Review the [known development dependency advisories](api-security-testing.md#development-dependency-review-23-december-2026) separately from runtime gate evidence. The Module 7 production-only audit reported zero advisories.
 
 Use only disposable fixtures for the acceptance run. Revert activation and preserve evidence if authentication, OPA, audit, the queue or storage cannot confirm a protected operation. Do not proceed to live execution on fixture evidence alone.
+
+## Next approval for live acceptance
+
+The first blocking change is Dispatcher permission to create a real Kubernetes Job. The current lab proves server-side dry run and denies runtime Job creation by that account.
+
+The proposed first step is a disposable Kind-only no-op workload in `vio-workers`. Bind `vio-platform/worker-dispatcher` only to `create`, `get` and `delete` on `batch/jobs`, and `get` and `list` on Pods in that namespace for ownership observation. Add an admission rule for the Dispatcher that accepts only the existing, digest-pinned no-op template with its reserved Job name, exact ServiceAccount, fixed entrypoint, restricted Pod security, resource limits and deadline. Deny additional volumes, images, commands, token and Secret access, and keep the no-op Pod's network egress denied. The operator removes the RoleBinding, admission rule, Job and any test records after acceptance. Verify granted and denied operations, ambiguous-create reconciliation, one Job per execution attempt and trusted Job and Pod UID binding.
+
+The current dry-run-only alternative avoids creating any workload or changing Dispatcher permissions but leaves runtime Job and recovery acceptance open. The no-op route introduces a temporary namespace-scoped write permission, so the admission rule must be tested to reject off-template Jobs before using the permission. This proposal does not authorize worker token minting, protected result upload, hostname-based checkout egress, A2A delegation, live repository scanning or EKS. Each of those edges requires its own reviewed scoped contract.
