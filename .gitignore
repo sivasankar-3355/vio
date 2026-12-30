@@ -36,3 +36,6 @@ tmp/
 .ollama/
 vio-ollama/
 Thumbs.db
+
+# Local security learning handbook and editable source
+/docs/security-handbook/
