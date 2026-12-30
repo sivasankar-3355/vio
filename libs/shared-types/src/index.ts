@@ -345,3 +345,11 @@ export interface ActiveWorkerExecution extends WorkerExecutionBinding {
   readonly expiresAt: string;
   readonly snapshot?: SnapshotReference;
 }
+
+/** Read-only authority for the isolated Module 10 SAST execution. */
+export interface SastWorkerAuthority extends ActiveWorkerExecution {
+  readonly assignmentId: string;
+  readonly action: 'sast';
+  readonly serviceAccount: typeof WORKER_SERVICE_ACCOUNTS.sast;
+  readonly snapshot: SnapshotReference;
+}

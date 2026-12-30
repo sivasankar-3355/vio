@@ -32,3 +32,14 @@ export interface OperationTokenClaims {
     readonly actions: readonly [ScanActionId];
   };
 }
+
+export const WORKER_TOKEN_AUDIENCE = 'vio-finding-processing';
+export const WORKER_TOKEN_TYPE = 'vio-worker+jwt';
+export const WORKER_TOKEN_ACTIONS = Object.freeze(['snapshot:read', 'result:submit'] as const);
+export const WORKER_EXECUTION_READER_AUDIENCE = 'vio-worker-execution-reader';
+export const WORKER_PEER_REVIEW_ROUTE = '/internal/v1/bootstrap/worker-peer/review';
+export const WORKER_EXECUTION_READ_ROUTE = '/internal/v1/executions/:executionId/worker/scope';
+export const WORKER_ISSUANCE_ROUTE = '/internal/v1/worker-credentials';
+export const WORKER_SNAPSHOT_ROUTE = '/internal/v1/snapshots/:artifactId/content';
+export const WORKER_RESULT_ROUTE = '/internal/v1/results';
+export type WorkerTokenAction = (typeof WORKER_TOKEN_ACTIONS)[number];

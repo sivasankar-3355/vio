@@ -8,6 +8,7 @@ configMapGenerator:
   - name: vio-opa-policies
     files:
       - policies/common.rego
+      - policies/sast_worker.rego
       - policies/credential_issuance.rego
       - policies/operation.rego
       - policies/api.rego

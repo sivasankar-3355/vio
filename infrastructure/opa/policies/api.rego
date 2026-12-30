@@ -107,3 +107,31 @@ decision := common.allowed if {
 	is_string(req.eventType)
 	common.permitted("api", identity.workloadId, sprintf("POST /internal/v1/audit/events %s", [req.eventType]), req.destination, identity.audience)
 }
+
+decision := common.allowed if {
+	ctx := common.context("api")
+	common.shape(ctx, {"identity", "request"}, set())
+	common.shape(ctx.identity, {"kind", "workloadId", "audience"}, set())
+	ctx.identity.kind == "kubernetes-tokenreview"
+	common.shape(ctx.request, {"method", "path", "destination"}, set())
+	ctx.request.method == "POST"
+	ctx.request.path == "/internal/v1/bootstrap/worker-peer/review"
+	common.permitted("api", ctx.identity.workloadId, "POST /internal/v1/bootstrap/worker-peer/review", ctx.request.destination, ctx.identity.audience)
+}
+
+decision := common.allowed if {
+	ctx := common.context("api")
+	common.shape(ctx, {"identity", "request"}, set())
+	common.shape(ctx.identity, {"kind", "workloadId", "audience"}, set())
+	ctx.identity.kind == "kubernetes-tokenreview"
+	common.shape(ctx.request, {"method", "path", "destination", "executionId"}, set())
+	ctx.request.method == "POST"
+	common.uuid(ctx.request.executionId)
+	ctx.request.path == sprintf("/internal/v1/executions/%s/worker/scope", [ctx.request.executionId])
+	common.permitted("api", ctx.identity.workloadId, "POST /internal/v1/executions/:executionId/worker/scope", ctx.request.destination, ctx.identity.audience)
+}
+
+decision := common.allowed if {
+	ctx := common.context("api")
+	data.vio.sast_worker.request_allowed(ctx, "api")
+}

@@ -1,0 +1,22 @@
+rules:
+  - id: vio-python-shell-enabled
+    languages: [python]
+    severity: ERROR
+    message: Review the need for shell interpretation.
+    pattern-either:
+      - pattern: subprocess.run(..., shell=True, ...)
+      - pattern: subprocess.Popen(..., shell=True, ...)
+  - id: vio-python-sql-string-format
+    languages: [python]
+    severity: ERROR
+    message: Use a parameterized database query.
+    pattern-either:
+      - pattern: $CURSOR.execute(f"...")
+      - pattern: $CURSOR.execute($FORMAT % $VALUE)
+  - id: vio-browser-inner-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Avoid interpreting dynamic text as HTML.
+    patterns:
+      - pattern: $ELEMENT.innerHTML = $VALUE
+      - pattern-not: $ELEMENT.innerHTML = "..."

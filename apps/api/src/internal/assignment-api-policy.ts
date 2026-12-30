@@ -2,6 +2,7 @@ import {
   ASSIGNMENT_HANDOFF_VERIFY_ROUTE,
   DISPATCHER_SCOPE_ROUTE,
   OPERATION_SCOPE_ROUTE,
+  WORKER_PEER_REVIEW_ROUTE,
 } from '@vio/shared-types';
 import { z } from 'zod';
 import { gatewayBootstrapAudience } from './issuer-bootstrap';
@@ -25,6 +26,21 @@ async function authorize(
     | typeof DISPATCHER_SCOPE_ROUTE
     | typeof ASSIGNMENT_HANDOFF_VERIFY_ROUTE,
 ) {
+  return decide({
+    category: 'api',
+    context: {
+      identity: { kind: 'kubernetes-tokenreview', workloadId, audience: gatewayBootstrapAudience },
+      request: {
+        destination: 'api',
+        method: 'POST',
+        path: route.replace(':scanId', scanId),
+        scanId,
+      },
+    },
+  });
+}
+
+async function decide(input: unknown) {
   const signal = AbortSignal.timeout(3000);
   try {
     const response = await fetch(endpoint, {
@@ -32,24 +48,7 @@ async function authorize(
       redirect: 'error',
       signal,
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        input: {
-          category: 'api',
-          context: {
-            identity: {
-              kind: 'kubernetes-tokenreview',
-              workloadId,
-              audience: gatewayBootstrapAudience,
-            },
-            request: {
-              destination: 'api',
-              method: 'POST',
-              path: route.replace(':scanId', scanId),
-              scanId,
-            },
-          },
-        },
-      }),
+      body: JSON.stringify({ input }),
     });
     if (
       response.status !== 200 ||
@@ -99,4 +98,18 @@ export function authorizeDispatcherScope(scanId: string) {
 
 export function authorizeAssignmentHandoff(scanId: string) {
   return authorize(scanId, 'orchestrator', ASSIGNMENT_HANDOFF_VERIFY_ROUTE);
+}
+
+export function authorizeWorkerPeerReview() {
+  return decide({
+    category: 'api',
+    context: {
+      identity: {
+        kind: 'kubernetes-tokenreview',
+        workloadId: 'worker-dispatcher',
+        audience: gatewayBootstrapAudience,
+      },
+      request: { destination: 'api', method: 'POST', path: WORKER_PEER_REVIEW_ROUTE },
+    },
+  });
 }

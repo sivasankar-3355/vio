@@ -29,3 +29,8 @@ target(assignment) := {"repositoryUrl": assignment.repository.canonicalUrl} if {
 target(assignment) := {"repositoryUrl": assignment.repository.canonicalUrl, "snapshot": assignment.snapshot} if {
 	"snapshot" in object.keys(assignment)
 }
+
+decision := common.allowed if {
+	ctx := common.context("credential_issuance")
+	data.vio.sast_worker.request_allowed(ctx, "credential_issuance")
+}

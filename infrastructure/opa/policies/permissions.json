@@ -1,6 +1,6 @@
 {
   "vio_permissions": {
-    "revision": "vio-4.7",
+    "revision": "vio-10-fixture",
     "grants": [
       {
         "category": "credential_issuance",
@@ -176,6 +176,55 @@
         "action": "POST /internal/v1/audit/events api.authorization",
         "destination": "audit-service",
         "audience": "vio-audit-service"
+      },
+      {
+        "category": "api",
+        "workload": "worker-dispatcher",
+        "action": "POST /internal/v1/bootstrap/worker-peer/review",
+        "destination": "api",
+        "audience": "vio-api-gateway"
+      },
+      {
+        "category": "api",
+        "workload": "workload-identity-issuer",
+        "action": "POST /internal/v1/executions/:executionId/worker/scope",
+        "destination": "worker-dispatcher",
+        "audience": "vio-worker-execution-reader"
+      },
+      {
+        "category": "api",
+        "workload": "finding-processing",
+        "action": "POST /internal/v1/executions/:executionId/worker/scope",
+        "destination": "worker-dispatcher",
+        "audience": "vio-worker-execution-reader"
+      },
+      {
+        "category": "api",
+        "workload": "sast-worker",
+        "action": "snapshot:read",
+        "destination": "finding-processing",
+        "audience": "vio-finding-processing"
+      },
+      {
+        "category": "api",
+        "workload": "sast-worker",
+        "action": "result:submit",
+        "destination": "finding-processing",
+        "audience": "vio-finding-processing"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "sast-worker",
+        "action": "snapshot:read",
+        "destination": "finding-processing",
+        "audience": "vio-finding-processing"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "sast-worker",
+        "action": "result:submit",
+        "destination": "finding-processing",
+        "audience": "vio-finding-processing"
       }
     ]
   }

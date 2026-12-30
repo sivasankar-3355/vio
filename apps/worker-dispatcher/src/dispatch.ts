@@ -4,6 +4,7 @@ import {
   WORKER_SERVICE_ACCOUNTS,
   type ActiveWorkerExecution,
   type DispatcherScopeRequest,
+  type SastWorkerAuthority,
 } from '@vio/shared-types';
 import { currentScope, dispatchGrant, executionId } from './dispatch-contracts';
 import type { createExecutionStateRepository } from './persistence/execution-states';
@@ -70,40 +71,66 @@ export function createFixtureDispatcher(
     };
   }
 
-  return {
-    /** In-process fixture lookup. A live reader requires an authenticated transport. */
-    async readActiveWorker(id: string): Promise<ActiveWorkerExecution | null> {
-      if (!executionId.safeParse(id).success) return null;
-      try {
-        const state = await states.findById(id);
-        if (
-          state?.status !== 'RUNNING' ||
-          !state.job?.podUid ||
-          !state.deadlineAt ||
-          state.job.namespace !== workerNamespace ||
-          state.job.name !== workerJobName(id, state.attemptCount) ||
-          !z.uuid().safeParse(state.job.uid).success ||
-          !z.uuid().safeParse(state.job.podUid).success
-        )
-          return null;
-        const current = await authorize(id);
-        if (!current) return null;
-        const expiry = Math.min(+state.deadlineAt, current.expiresAt);
-        if (!Number.isFinite(expiry) || expiry <= Date.now()) return null;
-        return {
-          executionId: id,
-          scanId: current.grant.scanId,
-          attempt: state.attemptCount,
-          serviceAccount: WORKER_SERVICE_ACCOUNTS[current.grant.workerType],
-          action: current.grant.action,
-          jobUid: state.job.uid,
-          podUid: state.job.podUid,
-          expiresAt: new Date(expiry).toISOString(),
-          ...(current.grant.snapshot && { snapshot: current.grant.snapshot }),
-        };
-      } catch {
+  async function readAuthority(id: string) {
+    if (!executionId.safeParse(id).success) return null;
+    try {
+      const state = await states.findById(id);
+      if (
+        state?.status !== 'RUNNING' ||
+        !state.job?.podUid ||
+        !state.deadlineAt ||
+        state.job.namespace !== workerNamespace ||
+        state.job.name !== workerJobName(id, state.attemptCount) ||
+        !z.uuid().safeParse(state.job.uid).success ||
+        !z.uuid().safeParse(state.job.podUid).success
+      )
         return null;
-      }
+      const current = await authorize(id);
+      if (!current) return null;
+      const expiry = Math.min(+state.deadlineAt, current.expiresAt);
+      if (!Number.isFinite(expiry) || expiry <= Date.now()) return null;
+      const execution = {
+        executionId: id,
+        scanId: current.grant.scanId,
+        attempt: state.attemptCount,
+        serviceAccount: WORKER_SERVICE_ACCOUNTS[current.grant.workerType],
+        action: current.grant.action,
+        jobUid: state.job.uid,
+        podUid: state.job.podUid,
+        expiresAt: new Date(expiry).toISOString(),
+        ...(current.grant.snapshot && { snapshot: current.grant.snapshot }),
+      };
+      return { execution, assignmentId: current.grant.approval.assignmentId };
+    } catch {
+      return null;
+    }
+  }
+
+  return {
+    /** In-process fixture lookup. */
+    async readActiveWorker(id: string): Promise<ActiveWorkerExecution | null> {
+      const bound = await readAuthority(id);
+      if (!bound) return null;
+      return bound.execution;
+    },
+
+    async readSastAuthority(id: string): Promise<SastWorkerAuthority | null> {
+      const bound = await readAuthority(id);
+      if (!bound) return null;
+      const { execution, assignmentId } = bound;
+      if (
+        execution.action !== 'sast' ||
+        execution.serviceAccount !== WORKER_SERVICE_ACCOUNTS.sast ||
+        !execution.snapshot
+      )
+        return null;
+      return {
+        ...execution,
+        assignmentId,
+        action: execution.action,
+        serviceAccount: execution.serviceAccount,
+        snapshot: execution.snapshot,
+      };
     },
 
     /** Produces a dry-run candidate only. This module has no queue consumer or Kubernetes create client. */

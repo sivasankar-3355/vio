@@ -1,3 +1,4 @@
+import { WORKER_EXECUTION_READER_AUDIENCE } from '@vio/shared-types';
 import { readFile } from 'node:fs/promises';
 import { request } from 'node:https';
 import type { IncomingMessage } from 'node:http';
@@ -9,7 +10,11 @@ const token = z
   .max(8192)
   .regex(/^[\w-]+\.[\w-]+\.[\w-]+$/)
   .refine((value) => !/\s/.test(value));
-const verifiedReview = (account: string, namespace: string) =>
+const verifiedReview = (
+  account: string,
+  namespace: string,
+  audience: string = gatewayBootstrapAudience,
+) =>
   z.object({
     apiVersion: z.literal('authentication.k8s.io/v1'),
     kind: z.literal('TokenReview'),
@@ -17,7 +22,7 @@ const verifiedReview = (account: string, namespace: string) =>
       authenticated: z.literal(true),
       audiences: z
         .array(z.string())
-        .refine((audiences) => audiences.length === 1 && audiences[0] === gatewayBootstrapAudience),
+        .refine((audiences) => audiences.length === 1 && audiences[0] === audience),
       error: z.literal('').optional(),
       user: z.object({
         username: z.literal(`system:serviceaccount:${namespace}:${account}`),
@@ -54,7 +59,10 @@ async function readReviewResponse(response: IncomingMessage): Promise<unknown> {
   }
 }
 
-async function review(callerToken: string): Promise<unknown> {
+async function review(
+  callerToken: string,
+  audience: string = gatewayBootstrapAudience,
+): Promise<unknown> {
   const signal = AbortSignal.timeout(3000);
   const credentials = '/var/run/vio/kubernetes-api';
   const [tokenFile, ca] = await Promise.all([
@@ -65,7 +73,7 @@ async function review(callerToken: string): Promise<unknown> {
   const body = JSON.stringify({
     apiVersion: 'authentication.k8s.io/v1',
     kind: 'TokenReview',
-    spec: { token: callerToken, audiences: [gatewayBootstrapAudience] },
+    spec: { token: callerToken, audiences: [audience] },
   });
   return new Promise<unknown>((resolve, reject) => {
     const req = request(
@@ -124,4 +132,18 @@ export function createDispatcherBootstrapVerifier(reviewToken = review) {
 
 export function createOrchestratorBootstrapVerifier(reviewToken = review) {
   return createVerifier('orchestrator-agent', reviewToken, 'vio-app');
+}
+
+export async function reviewExecutionReader(input: unknown, reviewToken = review) {
+  const supplied = token.safeParse(input);
+  if (!supplied.success) return null;
+  const review = await reviewToken(supplied.data, WORKER_EXECUTION_READER_AUDIENCE);
+  for (const peer of ['workload-identity-issuer', 'finding-processing'] as const) {
+    if (
+      verifiedReview(peer, 'vio-platform', WORKER_EXECUTION_READER_AUDIENCE).safeParse(review)
+        .success
+    )
+      return peer;
+  }
+  return null;
 }

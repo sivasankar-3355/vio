@@ -55,27 +55,43 @@ export function createArtifactRepository(connection: Pick<Connection, 'db'>) {
     }
   }
 
+  async function reserve(
+    scanId: ScanId,
+    executionId: ExecutionId,
+    artifactId: ArtifactId,
+    kind: 'checkout' | 'sast',
+  ) {
+    requireIds(scanId, executionId, artifactId);
+    const now = new Date();
+    try {
+      await artifacts.insertOne({
+        _id: artifactId,
+        scanId,
+        executionId,
+        type: kind === 'checkout' ? 'repository-snapshot' : 'scanner-report',
+        workerType: kind === 'checkout' ? 'repository-checkout' : 'sast',
+        status: 'UPLOADING',
+        createdAt: now,
+        updatedAt: now,
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof mongo.MongoServerError && error.code === 11000) return false;
+      throw storageError();
+    }
+  }
+
   return {
-    // Reserve exactly one snapshot per checkout execution using the existing primary-key index.
-    async reserveCheckoutSnapshot(scanId: ScanId, executionId: ExecutionId): Promise<boolean> {
-      requireIds(scanId, executionId);
-      const now = new Date();
-      try {
-        await artifacts.insertOne({
-          _id: executionId,
-          scanId,
-          executionId,
-          type: 'repository-snapshot',
-          workerType: 'repository-checkout',
-          status: 'UPLOADING',
-          createdAt: now,
-          updatedAt: now,
-        });
-        return true;
-      } catch (error) {
-        if (error instanceof mongo.MongoServerError && error.code === 11000) return false;
-        throw storageError();
-      }
+    reserveCheckoutSnapshot(scanId: ScanId, executionId: ExecutionId): Promise<boolean> {
+      return reserve(scanId, executionId, executionId, 'checkout');
+    },
+
+    reserveSastReport(
+      scanId: ScanId,
+      executionId: ExecutionId,
+      artifactId: ArtifactId,
+    ): Promise<boolean> {
+      return reserve(scanId, executionId, artifactId, 'sast');
     },
 
     // This metadata-only API is for trusted callers after independently verifying the approved job.

@@ -76,6 +76,39 @@ export function createSnapshotStreams(
       deny();
   }
 
+  async function requireDownload(worker: WorkerExecutionBinding, artifactId: string) {
+    if (
+      !uuid.safeParse(worker.scanId).success ||
+      !uuid.safeParse(worker.executionId).success ||
+      !uuid.safeParse(artifactId).success
+    )
+      deny();
+    const active = await readActiveExecution(worker.executionId);
+    if (
+      !matchesCurrentWorker(worker, active) ||
+      active.snapshot?.artifactId !== artifactId ||
+      active.serviceAccount !== WORKER_SERVICE_ACCOUNTS[active.action]
+    )
+      deny();
+
+    const artifact = await repository.findById(worker.scanId, artifactId);
+    if (
+      artifact?.status !== 'AVAILABLE' ||
+      !artifact.expiresAt ||
+      +artifact.expiresAt <= Date.now() ||
+      artifact.validated?.type !== 'repository-snapshot' ||
+      !matchesWorkerSnapshot(worker, active, {
+        scanId: artifact.scanId,
+        artifactId,
+        commitSha: artifact.validated.commitSha,
+        type: artifact.validated.type,
+        status: artifact.status,
+      })
+    )
+      deny();
+    return { active, artifact: { expiresAt: artifact.expiresAt, validated: artifact.validated } };
+  }
+
   return {
     async upload(worker: WorkerExecutionBinding, input: unknown, source: Readable) {
       const manifest = uploadManifest.safeParse(input);
@@ -219,37 +252,17 @@ export function createSnapshotStreams(
       };
     },
 
+    async describeForWorker(worker: WorkerExecutionBinding, artifactId: string) {
+      const { artifact } = await requireDownload(worker, artifactId);
+      return {
+        digest: artifact.validated.checksum.digest,
+        storedBytes: artifact.validated.size.storedBytes,
+        commitSha: artifact.validated.commitSha,
+      };
+    },
+
     async download(worker: WorkerExecutionBinding, artifactId: string, destination: Writable) {
-      if (
-        !uuid.safeParse(worker.scanId).success ||
-        !uuid.safeParse(worker.executionId).success ||
-        !uuid.safeParse(artifactId).success
-      )
-        deny();
-      const active = await readActiveExecution(worker.executionId);
-      if (
-        !matchesCurrentWorker(worker, active) ||
-        active.snapshot?.artifactId !== artifactId ||
-        active.serviceAccount !== WORKER_SERVICE_ACCOUNTS[active.action]
-      )
-        deny();
-
-      const artifact = await repository.findById(worker.scanId, artifactId);
-      if (
-        artifact?.status !== 'AVAILABLE' ||
-        !artifact.expiresAt ||
-        +artifact.expiresAt <= Date.now() ||
-        artifact.validated?.type !== 'repository-snapshot' ||
-        !matchesWorkerSnapshot(worker, active, {
-          scanId: artifact.scanId,
-          artifactId,
-          commitSha: artifact.validated.commitSha,
-          type: artifact.validated.type,
-          status: artifact.status,
-        })
-      )
-        deny();
-
+      const { artifact, active } = await requireDownload(worker, artifactId);
       const cutoff = Math.min(+artifact.expiresAt, Date.parse(active.expiresAt)) - Date.now();
       if (cutoff <= 0) deny();
       const { checksum, storage, size } = artifact.validated;

@@ -4,6 +4,10 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: {
     alias: {
+      '@vio/queue': fileURLToPath(new URL('./libs/queue/src/index.ts', import.meta.url)),
+      '@vio/scanner-sdk': fileURLToPath(
+        new URL('./libs/scanner-sdk/src/index.ts', import.meta.url),
+      ),
       '@vio/repository-utils': fileURLToPath(
         new URL('./libs/repository-utils/src/index.ts', import.meta.url),
       ),
@@ -16,6 +20,7 @@ export default defineConfig({
     include: [
       'apps/finding-processing/test/**/*.spec.ts',
       'workers/repository-checkout/**/*.spec.ts',
+      'workers/sast/**/*.spec.ts',
     ],
     maxWorkers: 1,
   },

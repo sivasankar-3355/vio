@@ -131,3 +131,46 @@ test_handoff_denies_other_caller_and_paths[name] if {
 	}
 	decide("api", invalid) == common.denied
 }
+
+worker_context := {
+	"execution": {
+		"scanId": scan_id, "executionId": other_id, "attempt": 1, "assignmentId": other_id,
+		"serviceAccount": "sast-worker", "jobUid": other_id, "podUid": other_id,
+		"action": "sast", "expiresAt": "2090-01-01T00:00:00.000Z",
+		"snapshot": {"commitSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "artifactId": other_id},
+	},
+	"action": "snapshot:read", "audience": "vio-finding-processing",
+}
+
+test_worker_credential_and_receiver_both_check_exact_context[category] if {
+	some category in {"api", "credential_issuance"}
+	decide(category, worker_context) == common.allowed
+	decide(category, change(worker_context, "/action", "result:submit")) == common.allowed
+	decide(category, change(worker_context, "/action", "snapshot:write")) == common.denied
+	decide(category, change(worker_context, "/execution/serviceAccount", "sca-worker")) == common.denied
+	decide(category, change(worker_context, "/execution/expiresAt", "2000-01-01T00:00:00.000Z")) == common.denied
+	decide(category, remove(worker_context, "/execution/podUid")) == common.denied
+	decide(category, change(worker_context, "/audience", "vio-tool-gateway")) == common.denied
+}
+
+test_sast_peer_review_is_dispatcher_only if {
+	ctx := {
+		"identity": {"kind": "kubernetes-tokenreview", "workloadId": "worker-dispatcher", "audience": "vio-api-gateway"},
+		"request": {"path": "/internal/v1/bootstrap/worker-peer/review", "method": "POST", "destination": "api"},
+	}
+	decide("api", ctx) == common.allowed
+	decide("api", change(ctx, "/identity/workloadId", "tool-gateway")) == common.denied
+	decide("api", change(ctx, "/request/method", "GET")) == common.denied
+	decide("api", change(ctx, "/identity/audience", "vio-worker-execution-reader")) == common.denied
+}
+
+test_sast_scope_is_issuer_and_finding_processing_only if {
+	ctx := {
+		"identity": {"kind": "kubernetes-tokenreview", "workloadId": "workload-identity-issuer", "audience": "vio-worker-execution-reader"},
+		"request": {"path": sprintf("/internal/v1/executions/%s/worker/scope", [other_id]), "method": "POST", "destination": "worker-dispatcher", "executionId": other_id},
+	}
+	decide("api", ctx) == common.allowed
+	decide("api", change(ctx, "/identity/workloadId", "finding-processing")) == common.allowed
+	decide("api", change(ctx, "/identity/workloadId", "sast-worker")) == common.denied
+	decide("api", change(ctx, "/request/executionId", scan_id)) == common.denied
+}

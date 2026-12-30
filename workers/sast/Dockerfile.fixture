@@ -1,0 +1,7 @@
+FROM docker.io/library/node:22.20.0-alpine3.21@sha256:f40aebdd0c1959821ab6d72daecafb2cd1d4c9a958e9952c1d71b84d4458f875 AS node
+FROM docker.io/semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY rules.yaml /opt/vio/rules.yaml
+COPY fixture.cjs /opt/vio/fixture.cjs
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/node", "/opt/vio/fixture.cjs"]

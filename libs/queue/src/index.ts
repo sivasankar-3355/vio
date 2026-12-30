@@ -14,24 +14,30 @@ type Connection = {
   readonly tls?: Pick<TlsOptions, 'ca' | 'servername'>;
 };
 
+type ResultMessage = { readonly artifactId: string };
+
+function queueConnection(config: Connection) {
+  return {
+    host: config.host,
+    port: config.port,
+    username: config.username,
+    password: config.password,
+    tls: config.tls && { ...config.tls, rejectUnauthorized: true },
+    connectTimeout: 2000,
+    commandTimeout: 2000,
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 0,
+    retryStrategy: (attempt: number) => (attempt <= 3 ? attempt * 200 : null),
+  };
+}
+
 /** Only trusted service composition configures Redis. This producer exposes no queue administration. */
 export function createExecutionQueue(connection: Connection) {
   const queue = new Queue<ExecutionMessage, void, 'execute', ExecutionMessage, void, 'execute'>(
     'execution',
     {
       prefix: 'vio',
-      connection: {
-        host: connection.host,
-        port: connection.port,
-        username: connection.username,
-        password: connection.password,
-        tls: connection.tls && { ...connection.tls, rejectUnauthorized: true },
-        connectTimeout: 2000,
-        commandTimeout: 2000,
-        enableOfflineQueue: false,
-        maxRetriesPerRequest: 0,
-        retryStrategy: (attempt) => (attempt <= 3 ? attempt * 200 : null),
-      },
+      connection: queueConnection(connection),
       skipMetasUpdate: true,
     },
   );
@@ -64,4 +70,33 @@ export function createExecutionQueue(connection: Connection) {
     }
   };
   return { publish, close: () => queue.close() };
+}
+
+/** Finding Processing only. The result notification carries no report body or credential. */
+export function createResultQueue(connection: Connection) {
+  const queue = new Queue<ResultMessage, void, 'process', ResultMessage, void, 'process'>(
+    'results',
+    {
+      prefix: 'vio',
+      connection: queueConnection(connection),
+      skipMetasUpdate: true,
+    },
+  );
+  queue.on('error', () => undefined);
+  return {
+    async publish(artifactId: string) {
+      if (
+        typeof artifactId !== 'string' ||
+        artifactId.length !== 36 ||
+        !executionIdPattern.test(artifactId)
+      )
+        throw new Error('Invalid result artifact reference');
+      try {
+        await queue.add('process', { artifactId }, { jobId: artifactId, attempts: 3 });
+      } catch {
+        throw new Error('Result queue unavailable');
+      }
+    },
+    close: () => queue.close(),
+  };
 }

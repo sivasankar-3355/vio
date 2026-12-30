@@ -217,7 +217,7 @@ export function inspectSnapshotArchive(
 export function visitSnapshotArchive(
   source: Readable,
   expected: { digest: string; storedBytes: number },
-  visit: (path: string, bytes: Buffer) => void,
+  visit: (path: string, bytes: Buffer) => void | Promise<void>,
 ) {
   return readArchive(source, expected, visit);
 }

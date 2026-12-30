@@ -46,7 +46,9 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 8 runtime acceptance | Pending | Authenticated A2A delegation, protected snapshot read and live receiver acceptance |
 | 9 implementation | Verified with isolated fixtures | Assignment-bound workflow, deterministic planning, bounded advisory ordering and coverage reconciliation |
 | 9 runtime acceptance | Pending | Authenticated A2A and result paths, persistent admission, live model and worker gates |
-| 10–17 | Pending | Scanner implementation through end-to-end security testing and threat model validation |
+| 10 implementation | Verified in split fixtures | Pinned Semgrep on Kind, scoped worker credential and protected snapshot/result intake |
+| 10 runtime acceptance | Pending connected Kind run | TokenReview and scanner passed on Kind. Protected HTTP, OPA, GridFS and Redis passed locally |
+| 11–17 | Pending | Finding processing through end-to-end security testing and threat model validation |
 
 Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synthetic integration criteria. Live credential issuance is gated on authenticated audit delivery. Module 4.6.6 meets its synthetic receiver criteria. Deployed key trust, live initiation and authenticated audit delivery remain gated.
 
@@ -112,6 +114,14 @@ Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synth
 - Workspace verification passed formatting, lint, all type checks, seven Nx test targets, 296 standalone tests and 12 build targets. The opt-in Dispatcher Kind dry run was skipped. No live Ollama, A2A, checkout, scanner, queue or cluster service was invoked.
 - The full dependency audit reported 16 findings (7 low, 5 moderate, 4 high). The production-only audit reported one moderate Mongoose advisory and zero high or critical findings. The advisory affects the pinned 9.13.4 and lists 9.13.5 as patched. [Upstream advisory](https://github.com/advisories/GHSA-5cx5-32j5-vrmm)
 - Module 9 runtime acceptance and Module 10 are gated on authorized Dispatcher runtime and the worker snapshot and result contracts. The [next approval proposal](docs/runtime-security-release-plan.md#next-approval-for-live-acceptance) limits the first step to a disposable Kind no-op Job.
+
+## Module 10 SAST and scoped result intake
+
+- Built the [isolated SAST adapter](workers/sast/README.md) with digest-pinned Semgrep 1.189.0 and three local rules. It validates archive integrity before staging bounded source files, runs Semgrep with fixed offline configuration, and emits only allowlisted rule provenance, paths, line ranges and coverage. A tool error or ambiguous result cannot count as a clean scan.
+- The Kind Job reported exactly three expected findings across two synthetic source files. It reported one omitted file, used no scanner network, and removed its Job, ConfigMap, policy and temporary image. The Issuer's existing TokenReview permission verified the exact SAST Pod identity and rejected a wrong audience. The lab worker namespace was clear of disposable resources afterward.
+- The protected loopback integration used real RS256, the pinned OPA engine, MongoDB/GridFS and a restricted Redis results producer. It exercised wrong action and artifact, forged association, audit failure, revocation, durable report persistence, reference-only publication, identical retry and conflicting retry. Kubernetes review and audit acknowledgements were fixture inputs in that loopback run. Fourteen integration tests passed and local MongoDB returned to its stopped state.
+- Workspace verification passed formatting, lint, type checks, seven Nx test targets, 299 standalone tests and 12 builds. The separate Dispatcher Kind dry run was skipped in the ordinary suite. OPA strict validation and 147 native policy tests passed with 100% line coverage. The dependency audit still reports four high development findings and one moderate production Mongoose finding. No dependency versions changed.
+- The [remaining Kind transport decision](docs/runtime-security-release-plan.md#module-10-split-acceptance-and-remaining-transport-decision) distinguishes a scoped Pod network from independently isolated scanner execution. Default startup leaves the new private routes unmounted. Live dispatch, live checkout, ongoing queue consumption and Module 11 normalization remain inactive.
 
 ## Receiving-service enforcement
 

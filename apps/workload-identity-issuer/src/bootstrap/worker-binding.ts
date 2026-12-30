@@ -14,13 +14,13 @@ const workerUsernames = new Set(
   ),
 );
 const uuid = z.uuidv4().refine((id) => id === id.toLowerCase());
-const request = z.strictObject({
+export const workerBindingRequest = z.strictObject({
   executionId: uuid,
   scanId: uuid,
   attempt: z.number().int().min(1).max(9),
   jobUid: z.uuid(),
 });
-const activeExecution = request.extend({
+export const activeWorkerExecution = workerBindingRequest.extend({
   action: z.enum(SCAN_ACTION_IDS),
   serviceAccount: z.string(),
   podUid: z.uuid(),
@@ -59,14 +59,16 @@ export function createWorkerBindingVerifier(
   review = reviewServiceAccountToken,
 ) {
   return async (token: unknown, input: unknown): Promise<ActiveWorkerExecution | null> => {
-    const parsed = request.safeParse(input);
+    const parsed = workerBindingRequest.safeParse(input);
     if (!parsed.success || !isServiceAccountToken(token)) return null;
     try {
       const identity = reviewResponse.safeParse(await review(token, audience));
       if (!identity.success) return null;
       const user = identity.data.status.user;
       if (!workerUsernames.has(user.username)) return null;
-      const result = activeExecution.safeParse(await readActiveExecution(parsed.data.executionId));
+      const result = activeWorkerExecution.safeParse(
+        await readActiveExecution(parsed.data.executionId),
+      );
       if (!result.success) return null;
       const current = result.data;
       if (

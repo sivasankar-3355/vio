@@ -1,24 +1,44 @@
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+} from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
+import { isDeepStrictEqual } from 'node:util';
 import { gzipSync } from 'node:zlib';
+import { createResultQueue } from '@vio/queue';
+import { Queue } from 'bullmq';
 import { writeSnapshotArchive } from '@vio/repository-utils';
 import {
   ASSIGNED_SCAN_WORKLOAD,
   type ActiveWorkerExecution,
   type ExecutionAuthorization,
+  type SastWorkerAuthority,
+  WORKER_TOKEN_AUDIENCE,
+  type WorkerTokenAction,
 } from '@vio/shared-types';
 import dotenv from 'dotenv';
 import mongoose, { type Connection } from 'mongoose';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createScanRepository } from '../../../apps/api/src/scans/scan-repository';
 import { buildScanScope } from '../../../apps/api/src/scans/scan-policy';
 import { createSnapshotStreams } from '../../../apps/finding-processing/src/persistence/snapshot-streams';
 import { createArtifactRepository } from '../../../apps/finding-processing/src/persistence/artifact-repository';
+import { createSastIntake } from '../../../apps/finding-processing/src/persistence/sast-intake';
+import { createSastWorkerApp } from '../../../apps/finding-processing/src/sast-worker-app';
+import { createSastWorkerAuthorizer } from '../../../apps/finding-processing/src/sast-worker-auth';
+import { createSastIssuer } from '../../../apps/workload-identity-issuer/src/issue-sast';
+import { createSastIssuerApp } from '../../../apps/workload-identity-issuer/src/sast-issuer-app';
+import { runAuthorizedSast } from '../../../workers/sast/protected-worker';
+import { loadSigningKeys } from '../../../apps/workload-identity-issuer/src/signing-keys';
+import { SAST_RULESET, SAST_VERSION } from '@vio/scanner-sdk';
 
 import { checkoutFixture } from '../../../workers/repository-checkout/fixture-checkout';
 
@@ -407,3 +427,295 @@ it('rejects corrupted GridFS bytes even when the authorized artifact metadata is
   active.delete(worker.executionId);
   active.delete(scanner.executionId);
 }, 30000);
+
+function sastPolicy(
+  category: 'api' | 'credential_issuance',
+  action: WorkerTokenAction,
+  execution: SastWorkerAuthority,
+) {
+  // The default integration suite needs only MongoDB. The explicit OPA run exercises the pinned
+  // policy engine offline with the actual claims from this integration test.
+  if (process.env.VIO_SAST_TEST_OPA !== '1') return true;
+  const image =
+    'docker.io/openpolicyagent/opa:1.23.3-static@sha256:897ef5d4b6620fdefbf24cc2bcb82d1fddc66d0f89235f4ca723710b722323a2';
+  const response = execFileSync(
+    'docker',
+    [
+      'run',
+      '--rm',
+      '--interactive',
+      '--network=none',
+      '-v',
+      `${process.cwd()}/infrastructure/opa/policies:/policy:ro`,
+      image,
+      'eval',
+      '--stdin-input',
+      '--format=raw',
+      '-d',
+      '/policy',
+      `data.vio.${category}.decision.allow`,
+    ],
+    {
+      input: JSON.stringify({
+        category,
+        context: { action, execution, audience: WORKER_TOKEN_AUDIENCE },
+      }),
+      encoding: 'utf8',
+      timeout: 5000,
+    },
+  );
+  return response.trim() === 'true';
+}
+
+it('checks worker credentials independently and persists an idempotent scoped SAST report in real GridFS', async () => {
+  const checkout: ActiveWorkerExecution = {
+    scanId: randomUUID(),
+    executionId: randomUUID(),
+    attempt: 1,
+    action: 'repository-checkout',
+    serviceAccount: 'repository-checkout-worker',
+    jobUid: randomUUID(),
+    podUid: randomUUID(),
+    expiresAt: new Date(Date.now() + 120000).toISOString(),
+  };
+  active.set(checkout.executionId, checkout);
+  const { bytes, manifest } = await makeArchive();
+  const snapshot = await streams.upload(checkout, manifest, Readable.from([bytes]));
+  const worker: SastWorkerAuthority = {
+    ...checkout,
+    executionId: randomUUID(),
+    action: 'sast',
+    serviceAccount: 'sast-worker',
+    jobUid: randomUUID(),
+    podUid: randomUUID(),
+    snapshot,
+    assignmentId: randomUUID(),
+  };
+  active.set(worker.executionId, worker);
+  const directory = await mkdtemp(join(tmpdir(), 'vio-sast-keys-'));
+  const redis = process.env.VIO_SAST_RESULTS_REDIS_PORT
+    ? {
+        host: '127.0.0.1',
+        port: Number(process.env.VIO_SAST_RESULTS_REDIS_PORT),
+      }
+    : undefined;
+  const queue =
+    redis &&
+    createResultQueue({
+      ...redis,
+      username: 'sast-results',
+      password: process.env.VIO_SAST_RESULTS_REDIS_PASSWORD ?? '',
+    });
+  const inspector =
+    redis &&
+    new Queue('results', {
+      prefix: 'vio',
+      connection: {
+        ...redis,
+        username: 'default',
+        password: process.env.VIO_SAST_RESULTS_REDIS_ADMIN ?? '',
+        connectTimeout: 2000,
+        commandTimeout: 2000,
+        maxRetriesPerRequest: 0,
+      },
+    });
+  inspector?.on('error', () => undefined);
+  try {
+    const filename = join(directory, 'issuer.pem');
+    const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+    await writeFile(filename, key.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+    const keys = await loadSigningKeys({
+      JWT_ALGORITHM: 'RS256',
+      JWT_SIGNING_KEY_FILE: filename,
+      JWT_VERIFICATION_KEY_FILES: [],
+    });
+    const lookup = async (id: string) => active.get(id) ?? null;
+    const auditIssuance = vi.fn(async () => undefined);
+    const review = vi.fn(async () => ({
+      apiVersion: 'authentication.k8s.io/v1',
+      kind: 'TokenReview',
+      status: {
+        authenticated: true,
+        audiences: ['vio-workload-identity-issuer'],
+        user: {
+          username: 'system:serviceaccount:vio-workers:sast-worker',
+          uid: randomUUID(),
+          groups: [
+            'system:authenticated',
+            'system:serviceaccounts',
+            'system:serviceaccounts:vio-workers',
+          ],
+          extra: { 'authentication.kubernetes.io/pod-uid': [worker.podUid] },
+        },
+      },
+    }));
+    const issue = createSastIssuer(
+      keys,
+      lookup,
+      async ({ audience, action, execution }) =>
+        audience === WORKER_TOKEN_AUDIENCE && sastPolicy('credential_issuance', action, execution),
+      auditIssuance,
+      review,
+    );
+    const request = {
+      scanId: worker.scanId,
+      executionId: worker.executionId,
+      attempt: worker.attempt,
+      jobUid: worker.jobUid,
+    };
+    expect(
+      await issue('fixture.bound.token', {
+        ...request,
+        action: 'snapshot:read',
+        audience: 'wrong',
+      }),
+    ).toBeNull();
+    expect(
+      await issue('fixture.bound.token', {
+        ...request,
+        jobUid: randomUUID(),
+        action: 'snapshot:read',
+      }),
+    ).toBeNull();
+    auditIssuance.mockRejectedValueOnce(new Error('Fixture audit unavailable'));
+    expect(await issue('fixture.bound.token', { ...request, action: 'snapshot:read' })).toBeNull();
+    auditIssuance.mockClear();
+    const fetchToken = await issue('fixture.bound.token', { ...request, action: 'snapshot:read' });
+    const submitToken = await issue('fixture.bound.token', { ...request, action: 'result:submit' });
+    expect(fetchToken).toBeTruthy();
+    expect(submitToken).toBeTruthy();
+    expect(auditIssuance).toHaveBeenCalledTimes(2);
+    const verifier = createSastWorkerAuthorizer(
+      createPublicKey(keys.activeKey),
+      keys.active.kid,
+      lookup,
+      async (action, execution) => sastPolicy('api', action, execution),
+    );
+    const publish = vi.fn<(artifactId: string) => Promise<void>>(async (artifactId) =>
+      queue?.publish(artifactId),
+    );
+    const intake = createSastIntake(
+      owner,
+      async (execution) => isDeepStrictEqual(await lookup(execution.executionId), execution),
+      publish,
+    );
+    const audit = vi.fn(async () => undefined);
+    const app = createSastWorkerApp(verifier, audit, streams, intake);
+    const listener = app.listen(0, '127.0.0.1');
+    const issuerListener = createSastIssuerApp(issue).listen(0, '127.0.0.1');
+    try {
+      await Promise.all(
+        [listener, issuerListener].map(
+          (server) => new Promise<void>((resolve) => server.once('listening', resolve)),
+        ),
+      );
+      const address = listener.address();
+      if (!address || typeof address !== 'object') throw new Error('Test listener unavailable');
+      const url = `http://127.0.0.1:${address.port}`;
+      const download = async (id: string, token: string | null) =>
+        fetch(`${url}/internal/v1/snapshots/${id}/content`, {
+          headers: { authorization: `Bearer ${token}` },
+        });
+      const got = await download(snapshot.artifactId, fetchToken);
+      expect(got.status).toBe(200);
+      expect(got.headers.get('x-vio-sha256')).toBe(manifest.digest);
+      expect(Buffer.from(await got.arrayBuffer())).toEqual(bytes);
+      expect((await download(snapshot.artifactId, submitToken)).status).toBe(403);
+      expect((await download(randomUUID(), fetchToken)).status).toBe(403);
+      const report = {
+        schemaVersion: 1,
+        tool: 'semgrep',
+        toolVersion: SAST_VERSION,
+        ruleset: SAST_RULESET,
+        executionId: worker.executionId,
+        scanId: worker.scanId,
+        attempt: worker.attempt,
+        ...snapshot,
+        startedAt: new Date().toISOString(),
+        finishedAt: new Date().toISOString(),
+        outcome: 'scanned',
+        scannedFiles: 1,
+        omittedFiles: 0,
+        findings: [],
+      };
+      const submit = async (value: unknown, token = submitToken) =>
+        fetch(`${url}/internal/v1/results`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${token}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(value),
+        });
+      expect((await submit(report, fetchToken)).status).toBe(403);
+      expect((await submit({ ...report, scanId: randomUUID() })).status).toBe(403);
+      expect((await submit({ ...report, raw: 'Synthetic source never stored' })).status).toBe(400);
+      expect(publish).not.toHaveBeenCalled();
+      publish.mockRejectedValueOnce(new Error('Fixture queue unavailable'));
+      expect((await submit(report)).status).toBe(503);
+      const result = await submit(report);
+      expect(result.status).toBe(202);
+      const body: unknown = await result.json();
+      expect(body).toEqual({ artifactId: expect.any(String) });
+      expect(publish.mock.calls[0]).toEqual(publish.mock.calls[1]);
+      const [artifactId] = publish.mock.calls[0];
+      const stored = await createArtifactRepository(owner).findById(worker.scanId, artifactId);
+      expect(stored).toMatchObject({
+        type: 'scanner-report',
+        status: 'AVAILABLE',
+        executionId: worker.executionId,
+      });
+      expect((await submit({ ...report, omittedFiles: 1 })).status).toBe(409);
+      if (inspector) {
+        expect((await inspector.getJob(artifactId))?.data).toEqual({ artifactId });
+        expect((await submit(report)).status).toBe(202);
+        expect(await inspector.getWaitingCount()).toBe(1);
+      }
+      const secondWorker = { ...worker, executionId: randomUUID() };
+      active.set(secondWorker.executionId, secondWorker);
+      const issuerAddress = issuerListener.address();
+      if (!issuerAddress || typeof issuerAddress !== 'object')
+        throw new Error('Test issuer unavailable');
+      const transport: typeof fetch = (target, options) => {
+        // Map only the two approved names to this test's loopback private listeners.
+        const remote = new URL(String(target));
+        if (remote.hostname === 'vio-sast-issuer.vio-platform.svc.cluster.local')
+          return fetch(`http://127.0.0.1:${issuerAddress.port}${remote.pathname}`, options);
+        if (remote.hostname === 'vio-sast-results.vio-platform.svc.cluster.local')
+          return fetch(`${url}${remote.pathname}`, options);
+        throw new Error('Unexpected test destination');
+      };
+      const completed = await runAuthorizedSast(
+        {
+          ...request,
+          executionId: secondWorker.executionId,
+          ...snapshot,
+        },
+        async () => 'fixture.bound.token',
+        directory,
+        transport,
+      );
+      expect(
+        await createArtifactRepository(owner).findById(worker.scanId, completed.artifactId),
+      ).toMatchObject({
+        executionId: secondWorker.executionId,
+        status: 'AVAILABLE',
+        type: 'scanner-report',
+      });
+      active.delete(secondWorker.executionId);
+      active.delete(worker.executionId);
+      expect((await submit(report)).status).toBe(403);
+      expect((await download(snapshot.artifactId, fetchToken)).status).toBe(403);
+    } finally {
+      await Promise.all(
+        [listener, issuerListener].map((server) => {
+          server.closeAllConnections();
+          return new Promise<void>((resolve) => server.close(() => resolve()));
+        }),
+      );
+    }
+  } finally {
+    await Promise.all([queue?.close(), inspector?.close()]);
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 20000);
