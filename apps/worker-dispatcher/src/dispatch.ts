@@ -29,7 +29,7 @@ export function createFixtureDispatcher(
   readScope: (scanId: string, request: DispatcherScopeRequest) => Promise<unknown>,
   states: StateStore,
 ) {
-  async function authorize(id: string) {
+  async function authorize(id: string, reconcile = false) {
     const parsed = dispatchGrant.safeParse(await readGrant(id));
     if (!parsed.success) return null;
     const grant = parsed.data;
@@ -37,7 +37,7 @@ export function createFixtureDispatcher(
     if (
       grant.executionId !== id ||
       +grant.authorizedAt > now ||
-      +grant.expiresAt <= now ||
+      (!reconcile && +grant.expiresAt <= now) ||
       grant.action === 'iac'
     )
       return null;
@@ -59,7 +59,7 @@ export function createFixtureDispatcher(
       current.workloadId !== grant.requestingWorkload ||
       current.action !== grant.action ||
       Date.parse(current.assignmentExpiresAt) <= checkedAt ||
-      +grant.expiresAt <= checkedAt ||
+      (!reconcile && +grant.expiresAt <= checkedAt) ||
       !isDeepStrictEqual(current.repository, grant.repository) ||
       !isDeepStrictEqual(current.snapshot, grant.snapshot) ||
       current.status !== (grant.action === 'repository-checkout' ? 'INITIALIZING' : 'RUNNING')
@@ -130,6 +130,40 @@ export function createFixtureDispatcher(
         action: execution.action,
         serviceAccount: execution.serviceAccount,
         snapshot: execution.snapshot,
+      };
+    },
+
+    async readSastResultAuthority(id: string) {
+      if (!executionId.safeParse(id).success) return null;
+      const current = await authorize(id, true);
+      if (current?.grant.action !== 'sast' || !current.grant.snapshot) return null;
+      const state = await states.findById(id);
+      if (
+        !state?.startedAt ||
+        !state.job?.podUid ||
+        !state.deadlineAt ||
+        state.job.namespace !== workerNamespace ||
+        state.job.name !== workerJobName(id, state.attemptCount) ||
+        (state.status !== 'RUNNING' &&
+          state.status !== 'COMPLETED' &&
+          state.status !== 'FAILED' &&
+          state.status !== 'TIMED_OUT')
+      )
+        return null;
+      return {
+        executionId: id,
+        scanId: current.grant.scanId,
+        assignmentId: current.grant.approval.assignmentId,
+        attempt: state.attemptCount,
+        jobUid: state.job.uid,
+        podUid: state.job.podUid,
+        serviceAccount: WORKER_SERVICE_ACCOUNTS.sast,
+        action: 'sast' as const,
+        snapshot: current.grant.snapshot,
+        expiresAt: new Date(Math.min(+state.deadlineAt, current.expiresAt)).toISOString(),
+        status: state.status,
+        startedAt: state.startedAt.toISOString(),
+        ...(state.completedAt && { completedAt: state.completedAt.toISOString() }),
       };
     },
 

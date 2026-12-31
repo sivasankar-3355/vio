@@ -8,6 +8,7 @@ import {
   type ArtifactStatus,
 } from '@vio/shared-types';
 import { z } from 'zod';
+import { receiptBinding, resultReceipt, resultSummary } from './result-contracts';
 import { uuid } from './schemas';
 
 const status = z.enum(ARTIFACT_STATUSES);
@@ -75,6 +76,9 @@ export const artifactDocument = association
     deletedAt: z.date().optional(),
     failureCode: failureCode.optional(),
     validated: validatedMetadata.optional(),
+    stagedFileId: hex(24).optional(),
+    receipt: resultReceipt.optional(),
+    summary: resultSummary.optional(),
   })
   .refine(matchesWorker)
   .refine((record) => {
@@ -87,9 +91,20 @@ export const artifactDocument = association
       deletedAt,
       failureCode,
       validated,
+      stagedFileId,
+      receipt,
+      summary,
     } = record;
     const wasValidated = !!validated;
     return (
+      (!stagedFileId ||
+        (record.workerType === 'sast' &&
+          (!validated || stagedFileId === validated.storage.fileId))) &&
+      (!receipt ||
+        (record.workerType === 'sast' &&
+          wasValidated &&
+          +receipt.acceptedAt === Number(validatedAt))) &&
+      (!summary || !!receipt) &&
       updatedAt >= createdAt &&
       (!validated || validated.type === record.type) &&
       wasValidated === !!validatedAt &&
@@ -129,6 +144,7 @@ export const artifactChange = z
       next: z.literal('AVAILABLE'),
       validated: validatedMetadata,
       expiresAt: z.date().optional(),
+      receipt: receiptBinding.optional(),
     }),
     z.strictObject({ expected: status, next: z.literal('REJECTED'), failureCode }),
     z.strictObject({ expected: status, next: z.literal('EXPIRED') }),

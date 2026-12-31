@@ -48,7 +48,9 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 9 runtime acceptance | Pending | Authenticated A2A and result paths, persistent admission, live model and worker gates |
 | 10 implementation | Verified in split fixtures | Pinned Semgrep on Kind, scoped worker credential and protected snapshot/result intake |
 | 10 runtime acceptance | Connected synthetic run passed on Kind | Pod-bound issuance, protected snapshot read, journaled Audit, sanitized GridFS intake and reference-only Redis handoff. Live scanning remains disabled |
-| 11–17 | Pending | Finding processing through end-to-end security testing and threat model validation |
+| 11 implementation | Verified with isolated fixtures | Terminal attempt reconciliation, normalized findings, ordinal risk, durable coverage and bounded retention helpers |
+| 11 runtime acceptance | Connected SAST fixture passed on Kind | Scoped result consumer, journaled audit, three durable findings and restricted API readback. Live services and Orchestrator transport remain gated |
+| 12–17 | Pending | Remaining scanners through end-to-end security testing and threat model validation |
 
 Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synthetic integration criteria. Live credential issuance is gated on authenticated audit delivery. Module 4.6.6 meets its synthetic receiver criteria. Deployed key trust, live initiation and authenticated audit delivery remain gated.
 
@@ -126,6 +128,14 @@ Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synth
 - The worker downloaded the snapshot from Finding Processing, verified its integrity and submitted three expected findings across two source files. A duplicate submission reused the same report and left exactly one Redis record containing only its artifact ID. Six authenticated audit events were journaled for the same execution. MongoDB and Redis for the results used isolated Pod loopback; the scan and execution authority records were synthetic.
 - Workspace formatting, lint, type checks, seven Nx test targets, 299 standalone tests and 12 builds passed. OPA passed strict validation and 150 tests with 100% reported coverage. The dependency audit still reports four high development entries and one moderate production Mongoose entry.
 - Cleanup removed the disposable listeners, Job, policies, credentials and storage and restored the previous OPA ConfigMap and arguments. Namespace discovery was temporary. Default application startup, live scan dispatch and checkout, ongoing queue consumption and Module 11 normalization remain disabled.
+
+## Module 11 finding processing
+
+- Implemented the [approved result contracts](docs/runtime-security-release-plan.md#module-11-result-reconciliation-approval). The existing artifact record journals the accepted attempt and durable coverage. The Dispatcher’s restricted reconciliation route returns eligible terminal execution facts separately from the active-worker route. The collector verifies the exact report and snapshot hashes, source and line evidence, and current authority. It deduplicates exact SAST occurrences, keeps bounded artifact provenance and ranks by ordinal severity. Explicit retention helpers preserve the result and findings after removing binary data.
+- The connected Kind fixture processed an accepted report after its real Job completed. It used authenticated peer review, exact OPA policy, a restricted Redis results identity and journaled Audit. It persisted three findings and correctly reported partial coverage of two scanned and one omitted files. The read-only API database identity paginated the findings. Reusing the report after assignment revocation was denied. Audit recorded seven events, and fixture resources were removed and OPA restored.
+- Disposable MongoDB, Redis and OPA passed all 15 findings and snapshot integration tests. The consolidated database suite passed 31 tests with its separate execution Redis scenario skipped. It provisions and validates the eight existing collections. Local tests covered exact-source deduplication, distinct locations, cross-scan denial, audit failure before writes, successful and partial zero-finding reports, rejected source lines, scoped public readback and retained coverage after binary cleanup.
+- Workspace formatting, lint, type checks, 12 builds, seven Nx test targets and 301 standalone tests passed. The opt-in Dispatcher Kind dry run was outside that suite. OPA passed strict validation and all 152 native tests with 100% reported coverage. The npm audit gate reported 18 findings, including five high. The production-only audit reported one moderate Mongoose advisory. No dependencies were changed.
+- The Orchestrator outcome listener remains unmounted outside controlled tests. It requires an independently verified scan handoff in addition to peer authentication and OPA. No live scan, credential issuance or queue consumption, scheduled cleanup, or additional scanner was enabled. Updated the ignored local security handbook and checked all 91 links.
 
 ## Receiving-service enforcement
 

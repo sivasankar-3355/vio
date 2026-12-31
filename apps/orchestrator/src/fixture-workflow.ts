@@ -35,7 +35,10 @@ const binding = snapshot.extend({
 const result = snapshot.extend({
   scanId,
   executionId: scanId,
-  outcome: z.enum(['processed', 'failed', 'unsupported', 'denied', 'unavailable']),
+  scannedFiles: z.int().min(0).max(2000).optional(),
+  omittedFiles: z.int().min(0).max(2000).optional(),
+  findingCount: z.int().min(0).max(250).optional(),
+  outcome: z.enum(['processed', 'partial', 'failed', 'unsupported', 'denied', 'unavailable']),
 });
 type Scope = z.infer<typeof scope>;
 type Terminal = 'COMPLETED' | 'PARTIALLY_COMPLETED' | 'FAILED';

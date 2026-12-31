@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type {
   FindingFingerprint,
@@ -60,7 +61,10 @@ function validateFindingId(findingId: FindingId): void {
 export function createFindingRepository(connection: Pick<Connection, 'db'>) {
   const db = connection.db;
   if (!db) throw storageError();
-  const findings = db.collection<FindingDocument>('findings', { ignoreUndefined: true });
+  const findings = db.collection<FindingDocument>('findings', {
+    ignoreUndefined: true,
+    writeConcern: { w: 'majority', journal: true },
+  });
   const recommendations = db.collection<RecommendationDocument>('remediation_recommendations', {
     ignoreUndefined: true,
   });
@@ -89,6 +93,57 @@ export function createFindingRepository(connection: Pick<Connection, 'db'>) {
         }
         throw storageError();
       }
+    },
+
+    async upsertSastFinding(input: unknown) {
+      const finding = findingInput.parse(input);
+      const [source, ...extra] = finding.evidence;
+      if (finding.category !== 'sast' || source?.kind !== 'artifact' || extra.length)
+        throw new PersistenceError('INVALID_FINDING', 'Invalid SAST evidence');
+      const now = new Date();
+      const key = { scanId: finding.scanId, fingerprint: finding.fingerprint };
+      try {
+        await findings.updateOne(
+          key,
+          { $setOnInsert: { ...finding, _id: randomUUID(), createdAt: now, updatedAt: now } },
+          { upsert: true, timeoutMS: 5000 },
+        );
+      } catch (error) {
+        if (
+          !(
+            error instanceof mongo.MongoServerError &&
+            error.code === 11000 &&
+            fingerprintIndexKey.safeParse(error.keyPattern).success
+          )
+        )
+          throw storageError();
+      }
+      // Only exact occurrences from the same immutable SAST rule and location share evidence.
+      const record = await findings.findOne(key, { timeoutMS: 5000 });
+      if (
+        !record ||
+        record.category !== 'sast' ||
+        !isDeepStrictEqual(record.location, finding.location) ||
+        !isDeepStrictEqual(record.snapshot, finding.snapshot) ||
+        record.provenance.ruleId !== finding.provenance.ruleId ||
+        record.provenance.scannerVersion !== finding.provenance.scannerVersion ||
+        record.provenance.rulesetVersion !== finding.provenance.rulesetVersion
+      )
+        throw storageError();
+      if (record.evidence.some((entry) => isDeepStrictEqual(entry, source))) return;
+      const appended = await findings.updateOne(
+        { ...key, 'evidence.7': { $exists: false }, evidence: { $ne: source } },
+        { $addToSet: { evidence: source }, $max: { updatedAt: now } },
+        { timeoutMS: 5000 },
+      );
+      if (
+        !appended.matchedCount &&
+        !(await findings.findOne(
+          { ...key, evidence: source },
+          { projection: { _id: 1 }, timeoutMS: 5000 },
+        ))
+      )
+        throw new PersistenceError('FINDING_EVIDENCE_LIMIT', 'Finding evidence limit reached');
     },
 
     async findById(scanId: ScanId, findingId: FindingId): Promise<SecurityFinding | null> {

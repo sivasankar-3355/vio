@@ -1,5 +1,5 @@
 import type { ConnectionOptions as TlsOptions } from 'node:tls';
-import { Queue } from 'bullmq';
+import { Queue, Worker } from 'bullmq';
 
 const executionIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
@@ -92,11 +92,61 @@ export function createResultQueue(connection: Connection) {
       )
         throw new Error('Invalid result artifact reference');
       try {
-        await queue.add('process', { artifactId }, { jobId: artifactId, attempts: 3 });
+        await queue.add(
+          'process',
+          { artifactId },
+          {
+            jobId: artifactId,
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 1000 },
+            removeOnComplete: { age: 600, count: 1000 },
+            // Retain a bounded failed-job history. Recovery replaces failed references explicitly.
+            removeOnFail: { age: 600, count: 1000 },
+          },
+        );
       } catch {
         throw new Error('Result queue unavailable');
       }
     },
     close: () => queue.close(),
   };
+}
+
+/** Explicit disposable consumer. No worker is created by default application startup. */
+export function createResultConsumer(
+  connection: Connection,
+  process: (input: unknown) => Promise<void>,
+) {
+  const worker = new Worker<unknown, void, string>(
+    'results',
+    async (job) => {
+      const { data } = job;
+      if (
+        job.name !== 'process' ||
+        typeof data !== 'object' ||
+        data === null ||
+        !('artifactId' in data) ||
+        typeof data.artifactId !== 'string' ||
+        !executionIdPattern.test(data.artifactId) ||
+        data.artifactId !== job.id ||
+        Object.keys(data).length !== 1
+      )
+        throw new Error('Invalid result artifact reference');
+      try {
+        await process(data);
+      } catch {
+        throw new Error('Result processing unavailable');
+      }
+    },
+    {
+      prefix: 'vio',
+      connection: { ...queueConnection(connection), maxRetriesPerRequest: null },
+      autorun: false,
+      concurrency: 1,
+      drainDelay: 2,
+      maxStalledCount: 1,
+    },
+  );
+  worker.on('error', () => undefined);
+  return { run: () => worker.run(), close: () => worker.close() };
 }

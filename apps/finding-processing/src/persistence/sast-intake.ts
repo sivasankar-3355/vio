@@ -12,7 +12,7 @@ export class SastIntakeError extends Error {
   }
 }
 
-function reportId(executionId: string, attempt: number) {
+export function sastReportId(executionId: string, attempt: number) {
   const bytes = createHash('sha256')
     .update(`vio:sast-report:1:${executionId}:${attempt}`, 'ascii')
     .digest();
@@ -61,9 +61,12 @@ export function createSastIntake(
     if (bytes.length > SAST_MAX_REPORT_BYTES) throw new SastIntakeError('invalid');
 
     await requireCurrent(worker);
-    const id = reportId(worker.executionId, worker.attempt);
+    const id = sastReportId(worker.executionId, worker.attempt);
     const digest = createHash('sha256').update(bytes).digest('hex');
-    if (!(await repo.reserveSastReport(report.scanId, report.executionId, id))) {
+    const fileId = new mongo.ObjectId();
+    if (
+      !(await repo.reserveSastReport(report.scanId, report.executionId, id, fileId.toHexString()))
+    ) {
       const existing = await repo.findById(report.scanId, id);
       if (
         existing?.status !== 'AVAILABLE' ||
@@ -75,7 +78,6 @@ export function createSastIntake(
     } else {
       let stage: 'UPLOADING' | 'VALIDATING' = 'UPLOADING';
       let publishingMetadata = false;
-      const fileId = new mongo.ObjectId();
       try {
         await pipeline(
           Readable.from([bytes]),
@@ -88,6 +90,15 @@ export function createSastIntake(
         await repo.transition(report.scanId, id, {
           expected: stage,
           next: 'AVAILABLE',
+          expiresAt: new Date(Date.now() + 30 * 60_000),
+          receipt: {
+            assignmentId: worker.assignmentId,
+            attempt: worker.attempt,
+            jobUid: worker.jobUid,
+            podUid: worker.podUid,
+            snapshot: worker.snapshot,
+            expiresAt: worker.expiresAt,
+          },
           validated: {
             type: 'scanner-report',
             storage: { bucket: 'artifacts', fileId: fileId.toHexString() },

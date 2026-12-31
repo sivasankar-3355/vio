@@ -83,3 +83,9 @@ The provisioning script recognizes the exact previous scan validator with strict
 ## Module 6 execution binding
 
 The Dispatcher reads a narrow projection of the immutable grant with its existing find privilege. Its existing `execution_states` insert and update privileges cover the execution claim, a trusted Job UID, projected-token Pod UID association and dispatch deadline. Conditional writes bind only one Job and one Pod for an execution attempt. The validator upgrade is compatible with old execution documents. It was applied to a disposable test database. The retained Vio database was not migrated in this module.
+
+### Module 11 scanner report processing metadata
+
+The strict `artifacts` validator accepts optional scanner-report staging, intake receipt and processed coverage fields. Older documents remain compatible. The administrative provisioner recognizes the prior artifact validator, checks existing documents before updating it, and keeps the existing unique scan-and-fingerprint index. The Finding Processing role owns writes. The API Gateway retains existing read-only findings and remediation permissions. Disposable tests gave a separate identity the minimum GridFS permissions on `artifacts.files` and `artifacts.chunks`. No standing GridFS grant or TTL was added.
+
+An available report is bound to an accepted execution attempt. Processing records a summary only after the normalized writes succeed. A conditional repository update prevents replacing the summary. Database validation constrains shape and persisted associations within the document. Independently checking current grant, assignment and execution ownership remains a service responsibility. Explicit cleanup removes both GridFS files and chunks, then marks the artifact deleted and preserves coverage and provenance.

@@ -92,19 +92,21 @@ writeFileSync(dir+'/signing.pem',privateKey.export({type:'pkcs8',format:'pem'}),
 writeFileSync(dir+'/public.pem',publicKey.export({type:'spki',format:'pem'}));
 writeFileSync(dir+'/kid.json',JSON.stringify(await calculateJwkThumbprint(publicKey.export({format:'jwk'}))));
 JS
-for name in mongo-admin mongo redis-admin redis; do openssl rand -hex 32 >"$scratch/$name"; done
+for name in mongo-admin mongo redis-admin redis redis-consumer api-reader; do openssl rand -hex 32 >"$scratch/$name"; done
 {
   printf 'user default on >%s ~* &* +@all\n' "$(cat "$scratch/redis-admin")"
   printf 'user sast-results on >%s ~vio:results:* +info +ping +quit +eval +evalsha +exists +incr +hget +hmget +hset +hmset +lpush +llen +zadd +xadd +xtrim\n' "$(cat "$scratch/redis")"
+  printf 'user sast-consumer on >%s ~vio:results:* +info +ping +quit +client|setname +client|setinfo +eval +evalsha +del +exists +get +hdel +hexists +hget +hgetall +hincrby +hmget +hmset +hset +incr +llen +lpush +lrem +ltrim +pexpire +pttl +rpoplpush +sadd +scard +set +srem +xadd +xtrim +zadd +zcard +zpopmin +bzpopmin +zrange +zrangebyscore +zrem +zremrangebyrank +zremrangebyscore +zrevrange +zrevrangebyscore +zscore
+' "$(cat "$scratch/redis-consumer")"
 } >"$scratch/users.acl"
-cat "$scratch/mongo-admin" "$scratch/mongo" "$scratch/redis-admin" >"$scratch/storage-admin"
+cat "$scratch/mongo-admin" "$scratch/mongo" "$scratch/redis-admin" "$scratch/api-reader" >"$scratch/storage-admin"
 created=1
 for ns in vio-app vio-platform; do
   "${kube[@]}" -n "$ns" create configmap vio-10-input --from-file="$scratch/manifest.json" --from-file="$scratch/input.tar.gz"
 done
 "${kube[@]}" -n vio-platform create configmap vio-10-public --from-file="$scratch/public.pem" --from-file="$scratch/kid.json"
 "${kube[@]}" -n vio-platform create secret generic vio-10-signing --from-file="$scratch/signing.pem"
-"${kube[@]}" -n vio-platform create secret generic vio-10-storage --from-file="$scratch/mongo" --from-file="$scratch/redis"
+"${kube[@]}" -n vio-platform create secret generic vio-10-storage --from-file="$scratch/mongo" --from-file="$scratch/redis" --from-file="$scratch/redis-consumer" --from-file="$scratch/api-reader"
 "${kube[@]}" -n vio-platform create secret generic vio-10-redis --from-file="$scratch/users.acl"
 "${kube[@]}" create --dry-run=server -f "$scratch/services.json" >/dev/null
 "${kube[@]}" create -f "$scratch/services.json"
@@ -158,7 +160,7 @@ pod_uid=$("${kube[@]}" -n vio-workers get pod "$pod" -o jsonpath='{.metadata.uid
 node --input-type=module - "$job" "$job_uid" "$pod_uid" <<'JS' >"$scratch/authority.json"
 import { randomUUID } from 'node:crypto';
 const [jobName,jobUid,podUid]=process.argv.slice(2);
-console.log(JSON.stringify({jobName,jobUid,podUid,assignmentId:randomUUID(),expiresAt:new Date(Date.now()+80000).toISOString()}));
+console.log(JSON.stringify({jobName,jobUid,podUid,assignmentId:randomUUID(),startedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+80000).toISOString()}));
 JS
 for pair in 'vio-app gateway' 'vio-platform dispatcher'; do
   read -r ns service <<< "$pair"
@@ -179,6 +181,22 @@ if [[ $i == 65 ]]; then
 fi
 "${kube[@]}" -n vio-workers exec "$pod" -- cat /tmp/receipt.json >"$scratch/receipt.json"
 artifact=$(jq -er '.artifactId | select(test("^[a-f0-9-]{36}$"))' "$scratch/receipt.json")
+if [[ ${VIO_FINDING_PROCESSING_ACCEPTANCE:-0} == 1 ]]; then
+  { cat "$scratch/storage-admin"; printf '%s\n' "$artifact"; } |
+    "${kube[@]}" -n vio-platform exec -i vio-10-results -c service -- node /tmp/services.cjs verify
+  "${kube[@]}" -n vio-workers exec "$pod" -- touch /tmp/complete-fixture
+  "${kube[@]}" -n vio-workers wait --for=condition=complete "job/$job" --timeout=30s
+  "${kube[@]}" -n vio-workers logs "$pod" | grep -F 'Connected SAST path passed'
+  finish_time=$("${kube[@]}" -n vio-workers get job "$job" -o jsonpath='{.status.completionTime}')
+  node -e 'process.stdout.write(new Date(Date.parse(process.argv[1]) + 999).toISOString())' "$finish_time" |
+    "${kube[@]}" -n vio-platform exec -i vio-10-dispatcher -c service -- sh -c 'cat >/tmp/completed'
+  printf '%s\n' "$artifact" |
+    "${kube[@]}" -n vio-platform exec -i vio-10-results -c service -- node /tmp/services.cjs process
+  "${kube[@]}" -n vio-app exec vio-10-gateway -c service -- touch /tmp/revoked
+  printf '%s\n' "$artifact" |
+    "${kube[@]}" -n vio-platform exec -i vio-10-results -c service -- node /tmp/services.cjs replay-revoked
+  exit 0
+fi
 "${kube[@]}" -n vio-app exec vio-10-gateway -c service -- touch /tmp/revoked
 "${kube[@]}" -n vio-workers exec "$pod" -- touch /tmp/recheck
 kubectl --context kind-security-lab -n vio-workers wait --for=condition=complete "job/$job" --timeout=30s

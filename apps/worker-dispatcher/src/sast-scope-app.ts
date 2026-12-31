@@ -1,4 +1,5 @@
 import {
+  RESULT_RECONCILIATION_ROUTE,
   WORKER_EXECUTION_READ_ROUTE,
   WORKER_EXECUTION_READER_AUDIENCE,
   WORKER_PEER_REVIEW_ROUTE,
@@ -76,7 +77,11 @@ async function reviewPeer(credential: string) {
   return reviewResponse.parse(await boundedJson(response)).peer;
 }
 
-async function authorize(workloadId: z.infer<typeof peer>, id: string) {
+async function authorize(
+  workloadId: z.infer<typeof peer>,
+  id: string,
+  route: string = WORKER_EXECUTION_READ_ROUTE,
+) {
   const response = await fetch(
     'http://vio-opa.vio-platform.svc.cluster.local:8181/v1/data/vio/api/decision',
     {
@@ -95,7 +100,7 @@ async function authorize(workloadId: z.infer<typeof peer>, id: string) {
             },
             request: {
               method: 'POST',
-              path: WORKER_EXECUTION_READ_ROUTE.replace(':executionId', id),
+              path: route.replace(':executionId', id),
               destination: 'worker-dispatcher',
               executionId: id,
             },
@@ -115,6 +120,7 @@ export function createSastScopeApp(
   lookup: (executionId: string) => Promise<SastWorkerAuthority | null>,
   review = reviewPeer,
   policy = authorize,
+  reconcile?: (id: string) => Promise<{ executionId: string } | null>,
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -149,6 +155,35 @@ export function createSastScopeApp(
       response.sendStatus(503);
     }
   });
+  if (reconcile) {
+    app.post(RESULT_RECONCILIATION_ROUTE, async (request, response) => {
+      response.set('Cache-Control', 'no-store');
+      const id = executionId.safeParse(request.params.executionId);
+      const auth = request.headersDistinct.authorization ?? [];
+      const credential = token.safeParse(
+        auth.length === 1 ? /^Bearer ([^\s]+)$/.exec(auth[0])?.[1] : undefined,
+      );
+      if (
+        !id.success ||
+        !credential.success ||
+        request.originalUrl !== RESULT_RECONCILIATION_ROUTE.replace(':executionId', id.data)
+      )
+        return void response.sendStatus(403);
+      try {
+        const caller = await review(credential.data);
+        if (
+          caller !== 'finding-processing' ||
+          (await policy(caller, id.data, RESULT_RECONCILIATION_ROUTE)) !== true
+        )
+          return void response.sendStatus(403);
+        const current = await reconcile(id.data);
+        if (!current || current.executionId !== id.data) return void response.sendStatus(403);
+        response.json(current);
+      } catch {
+        response.sendStatus(503);
+      }
+    });
+  }
   app.use((_request, response) => response.sendStatus(404));
   return app;
 }

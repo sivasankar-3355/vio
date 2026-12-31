@@ -135,3 +135,30 @@ decision := common.allowed if {
 	ctx := common.context("api")
 	data.vio.sast_worker.request_allowed(ctx, "api")
 }
+
+# The Dispatcher still verifies the grant, its current attempt and authoritative scan.
+decision := common.allowed if {
+	ctx := common.context("api")
+	common.shape(ctx, {"identity", "request"}, set())
+	common.shape(ctx.identity, {"kind", "workloadId", "audience"}, set())
+	ctx.identity.kind == "kubernetes-tokenreview"
+	common.shape(ctx.request, {"method", "path", "destination", "executionId"}, set())
+	ctx.request.method == "POST"
+	common.uuid(ctx.request.executionId)
+	ctx.request.path == sprintf("/internal/v1/executions/%s/result/scope", [ctx.request.executionId])
+	common.permitted("api", ctx.identity.workloadId, "POST /internal/v1/executions/:executionId/result/scope", ctx.request.destination, ctx.identity.audience)
+}
+
+# The receiver checks the independently verified current scan assignment before disclosing coverage.
+decision := common.allowed if {
+	ctx := common.context("api")
+	common.shape(ctx, {"identity", "request"}, set())
+	common.shape(ctx.identity, {"kind", "workloadId", "audience"}, set())
+	ctx.identity.kind == "kubernetes-tokenreview"
+	common.shape(ctx.request, {"method", "path", "destination", "scanId", "executionId"}, set())
+	ctx.request.method == "GET"
+	common.uuid(ctx.request.scanId)
+	common.uuid(ctx.request.executionId)
+	ctx.request.path == sprintf("/internal/v1/scans/%s/executions/%s/result", [ctx.request.scanId, ctx.request.executionId])
+	common.permitted("api", ctx.identity.workloadId, "GET /internal/v1/scans/:scanId/executions/:executionId/result", ctx.request.destination, ctx.identity.audience)
+}

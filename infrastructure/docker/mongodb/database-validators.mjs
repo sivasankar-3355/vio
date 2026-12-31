@@ -579,3 +579,50 @@ export const validators = {
 export const previousAuditEventValidator = structuredClone(validators.audit_events);
 delete previousAuditEventValidator.$and.find((condition) => condition.$jsonSchema).$jsonSchema
   .properties.correlation.properties.eventId;
+
+export const previousArtifactValidator = structuredClone(validators.artifacts);
+const artifactFields = validators.artifacts.$and.find((condition) => condition.$jsonSchema)
+  .$jsonSchema.properties;
+artifactFields.stagedFileId = hex(24);
+artifactFields.receipt = object({
+  assignmentId: uuid,
+  attempt: integer(1, 9),
+  jobUid: text(36, '^[0-9a-fA-F-]{36}$'),
+  podUid: text(36, '^[0-9a-fA-F-]{36}$'),
+  snapshot: object({ artifactId: uuid, commitSha: hex(40) }),
+  expiresAt: text(24, '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$'),
+  acceptedAt: date,
+});
+artifactFields.summary = object({
+  outcome: values('processed', 'partial', 'unsupported', 'failed'),
+  scannedFiles: integer(0, 2000),
+  omittedFiles: integer(0, 2000),
+  findingCount: integer(0, 250),
+});
+validators.artifacts.$and.push(
+  {
+    $or: [
+      exists('stagedFileId', false),
+      {
+        type: 'scanner-report',
+        workerType: 'sast',
+        $or: [
+          exists('validated', false),
+          compare('$eq', '$stagedFileId', '$validated.storage.fileId'),
+        ],
+      },
+    ],
+  },
+  {
+    $or: [
+      exists('receipt', false),
+      {
+        type: 'scanner-report',
+        workerType: 'sast',
+        ...exists('validatedAt'),
+        ...compare('$eq', '$receipt.acceptedAt', '$validatedAt'),
+      },
+    ],
+  },
+  { $or: [exists('summary', false), exists('receipt')] },
+);

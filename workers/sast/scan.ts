@@ -9,14 +9,14 @@ import {
   SAST_VERSION,
   sastExecution,
   sastPath,
+  isSastSource,
+  SAST_MAX_SOURCE_BYTES,
   sastReport,
   sastRuleId,
 } from '@vio/scanner-sdk';
 import { z } from 'zod';
 
 const maxStdout = 1024 * 1024;
-const maxInputFile = 256 * 1024;
-const supported = /\.(?:py|js|jsx|ts|tsx)$/;
 const scannerOutput = z.object({
   version: z.literal(SAST_VERSION),
   results: z
@@ -81,7 +81,7 @@ const flags = [
   '--no-rewrite-rule-ids',
   '--disable-nosem',
   '--max-target-bytes',
-  String(maxInputFile),
+  String(SAST_MAX_SOURCE_BYTES),
   '--jobs',
   '1',
   '--timeout',
@@ -171,13 +171,7 @@ export async function scanSnapshot(
   try {
     const selected = new Set<string>();
     const archive = await visitSnapshotArchive(source, integrity, async (path, bytes) => {
-      if (
-        !supported.test(path) ||
-        bytes.length === 0 ||
-        bytes.length > maxInputFile ||
-        !sastPath.safeParse(path).success
-      )
-        return;
+      if (!isSastSource(path, bytes.length)) return;
       const file = join(root, path);
       await mkdir(dirname(file), { recursive: true, mode: 0o700 });
       await writeFile(file, bytes, { flag: 'wx', mode: 0o600 });

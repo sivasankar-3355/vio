@@ -3,18 +3,23 @@ import { createPublicKey, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { createResultQueue } from '@vio/queue';
+import { createResultConsumer, createResultQueue } from '@vio/queue';
 import { sastExecution, sastReport } from '@vio/scanner-sdk';
 import {
   DISPATCHER_SCOPE_ROUTE,
+  RESULT_RECONCILIATION_ROUTE,
   WORKER_EXECUTION_READ_ROUTE,
   WORKER_TOKEN_AUDIENCE,
   type SastWorkerAuthority,
   type WorkerTokenAction,
 } from '@vio/shared-types';
 import { Queue } from 'bullmq';
-import { mongo } from 'mongoose';
+import mongoose, { mongo } from 'mongoose';
 import { z } from 'zod';
+import { createFindingRepository as createPublicFindings } from '../../../../apps/api/src/findings/finding-repository';
+import { createSastCollector } from '../../../../apps/finding-processing/src/persistence/sast-collector';
+// @ts-expect-error The existing administrative ES module has no declarations.
+import { provisionDatabase } from '../../../docker/mongodb/database-provisioning.mjs';
 import { createLogger } from '../../../../apps/api/src/config/logger';
 import { AppError } from '../../../../apps/api/src/errors/app-error';
 import { buildScanScope } from '../../../../apps/api/src/scans/scan-policy';
@@ -54,6 +59,7 @@ const ids = z.strictObject({
   jobUid: z.uuid(),
   podUid: z.uuid(),
   jobName: z.string().min(1),
+  startedAt: z.iso.datetime({ precision: 3 }),
   expiresAt: z.iso.datetime({ precision: 3 }),
 });
 const opa = z.strictObject({
@@ -227,9 +233,14 @@ async function serveDispatcher() {
       async findById(id) {
         if (id !== execution.executionId) return null;
         const record = await state();
+        const completedAt = existsSync('/tmp/completed')
+          ? new Date(await readFile('/tmp/completed', 'utf8'))
+          : undefined;
         return {
           executionId: id,
-          status: 'RUNNING',
+          startedAt: new Date(record.startedAt),
+          completedAt,
+          status: completedAt ? 'COMPLETED' : 'RUNNING',
           attemptCount: execution.attempt,
           deadlineAt: new Date(record.expiresAt),
           job: {
@@ -250,7 +261,12 @@ async function serveDispatcher() {
   assert(process.env.POD_IP);
   observe(
     'Dispatcher scope',
-    createSastScopeApp(lookup.readSastAuthority),
+    createSastScopeApp(
+      lookup.readSastAuthority,
+      undefined,
+      undefined,
+      lookup.readSastResultAuthority,
+    ),
     3011,
     process.env.POD_IP,
   );
@@ -372,7 +388,10 @@ async function serveFindingProcessing() {
 async function storageAdmin(mode: 'setup' | 'verify') {
   const args: Buffer[] = [];
   for await (const part of process.stdin) if (Buffer.isBuffer(part)) args.push(part);
-  const [admin, findings, redisAdmin, reportId] = Buffer.concat(args).toString().trim().split('\n');
+  const [admin, findings, redisAdmin, apiReader, reportId] = Buffer.concat(args)
+    .toString()
+    .trim()
+    .split('\n');
   if (mode === 'setup') {
     const first = new mongo.MongoClient(fpConnection, limits);
     try {
@@ -399,8 +418,8 @@ async function storageAdmin(mode: 'setup' | 'verify') {
   try {
     const db = client.db();
     if (mode === 'setup') {
-      for (const name of ['artifacts', 'artifacts.files', 'artifacts.chunks'])
-        await db.createCollection(name);
+      await provisionDatabase(db);
+      for (const name of ['artifacts.files', 'artifacts.chunks']) await db.createCollection(name);
       await db.collection('artifacts.files').createIndex({ filename: 1, uploadDate: 1 });
       await db.collection('artifacts.chunks').createIndex({ files_id: 1, n: 1 }, { unique: true });
       await db.command({
@@ -417,7 +436,16 @@ async function storageAdmin(mode: 'setup' | 'verify') {
           })),
         ],
       });
-      await db.command({ createUser: 'findings', pwd: findings, roles: ['sast_storage_fixture'] });
+      await db.command({
+        createUser: 'findings',
+        pwd: findings,
+        roles: ['sast_storage_fixture', 'vio_finding_processing'],
+      });
+      await db.command({
+        createUser: 'fixture_api_reader',
+        pwd: apiReader,
+        roles: ['vio_api_scans'],
+      });
       return;
     }
     const { execution } = manifest.parse(await file('/fixture/manifest.json'));
@@ -463,6 +491,115 @@ async function storageAdmin(mode: 'setup' | 'verify') {
   }
 }
 
+async function processFinding(mode: 'process' | 'replay-revoked') {
+  const buffers: Buffer[] = [];
+  for await (const part of process.stdin) if (Buffer.isBuffer(part)) buffers.push(part);
+  const artifactId = z.uuidv4().parse(Buffer.concat(buffers).toString().trim());
+  const password = (await readFile('/storage/mongo', 'utf8')).trim();
+  const client = new mongo.MongoClient(fpConnection, {
+    ...limits,
+    authSource,
+    auth: { username: 'findings', password },
+  });
+  await client.connect();
+  const db = client.db();
+  try {
+    const collect = createSastCollector(
+      { db },
+      (id) =>
+        post(
+          'http://vio-sast-dispatcher.vio-platform.svc.cluster.local:3011' +
+            RESULT_RECONCILIATION_ROUTE.replace(':executionId', id),
+          undefined,
+          'vio-worker-execution-reader',
+        ),
+      async ({ scanId, executionId, decision }) =>
+        deliverSecurityEvent({
+          type: 'scanner.result-validation',
+          action: 'validate-result',
+          scanId,
+          executionId,
+          decision,
+          occurredAt: new Date(),
+          ...(decision === 'DENY' && { reasonCode: 'OUT_OF_SCOPE' }),
+        }),
+    );
+    if (mode === 'replay-revoked') {
+      await assert.rejects(collect({ artifactId }));
+      console.log('Verified rejection of a previously consumed result after assignment revocation');
+      return;
+    }
+
+    let resolve: () => void = () => undefined;
+    let reject: (error: unknown) => void = () => undefined;
+    const done = new Promise<void>((passed, failed) => {
+      resolve = passed;
+      reject = failed;
+    });
+    const consumer = createResultConsumer(
+      {
+        ...localRedis,
+        username: 'sast-consumer',
+        password: (await readFile('/storage/redis-consumer', 'utf8')).trim(),
+      },
+      async (message) => {
+        try {
+          assert.deepEqual(message, { artifactId });
+          assert.deepEqual(await collect(message), {
+            outcome: 'partial',
+            scannedFiles: 2,
+            omittedFiles: 1,
+            findingCount: 3,
+          });
+          resolve();
+        } catch (error) {
+          reject(error);
+          throw error;
+        }
+      },
+    );
+    const running = consumer.run().catch(reject);
+    const deadline = setTimeout(() => reject(new Error('Fixture collector timed out')), 15000);
+    try {
+      await done;
+    } finally {
+      clearTimeout(deadline);
+      await consumer.close();
+      await running;
+    }
+    assert.equal((await collect({ artifactId })).findingCount, 3);
+    const { execution } = manifest.parse(await file('/fixture/manifest.json'));
+    const api = await mongoose
+      .createConnection(fpConnection, {
+        ...limits,
+        authSource,
+        user: 'fixture_api_reader',
+        pass: (await readFile('/storage/api-reader', 'utf8')).trim(),
+      })
+      .asPromise();
+    try {
+      const page = await createPublicFindings(api).list({ page: 1, limit: 2 }, execution.scanId);
+      assert.equal(page.data.length, 2);
+      assert(page.hasNextPage);
+      const rest = await createPublicFindings(api).list({ page: 2, limit: 2 }, execution.scanId);
+      assert.equal(rest.data.length, 1);
+      assert(!rest.hasNextPage);
+      for (const row of [...page.data, ...rest.data]) {
+        assert.equal(row.scanId, execution.scanId);
+        assert.equal(row.commitSha, execution.commitSha);
+        assert(!JSON.stringify(row).includes(artifactId));
+      }
+      console.log(
+        'Verified Redis consumer, three durable findings, partial coverage and restricted API pagination after Job exit',
+      );
+    } finally {
+      await api.destroy();
+    }
+  } finally {
+    await client.close();
+  }
+}
+
 async function main() {
   const mode = process.argv[2];
   switch (mode) {
@@ -477,6 +614,9 @@ async function main() {
     case 'setup':
     case 'verify':
       return storageAdmin(mode);
+    case 'process':
+    case 'replay-revoked':
+      return processFinding(mode);
     case 'revoke':
       return writeFile('/tmp/revoked', '');
     default:

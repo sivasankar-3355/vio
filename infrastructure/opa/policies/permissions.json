@@ -200,6 +200,20 @@
       },
       {
         "category": "api",
+        "workload": "finding-processing",
+        "action": "POST /internal/v1/executions/:executionId/result/scope",
+        "destination": "worker-dispatcher",
+        "audience": "vio-worker-execution-reader"
+      },
+      {
+        "category": "api",
+        "workload": "orchestrator",
+        "action": "GET /internal/v1/scans/:scanId/executions/:executionId/result",
+        "destination": "finding-processing",
+        "audience": "vio-finding-processing"
+      },
+      {
+        "category": "api",
         "workload": "sast-worker",
         "action": "snapshot:read",
         "destination": "finding-processing",

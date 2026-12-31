@@ -43,3 +43,7 @@ export const WORKER_ISSUANCE_ROUTE = '/internal/v1/worker-credentials';
 export const WORKER_SNAPSHOT_ROUTE = '/internal/v1/snapshots/:artifactId/content';
 export const WORKER_RESULT_ROUTE = '/internal/v1/results';
 export type WorkerTokenAction = (typeof WORKER_TOKEN_ACTIONS)[number];
+
+export const RESULT_RECONCILIATION_ROUTE = '/internal/v1/executions/:executionId/result/scope';
+export const PROCESSED_RESULT_ROUTE = '/internal/v1/scans/:scanId/executions/:executionId/result';
+export const PROCESSED_RESULT_AUDIENCE = 'vio-finding-processing';

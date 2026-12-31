@@ -4,6 +4,7 @@ export const SAST_RULESET = 'vio-sast-v1';
 export const SAST_VERSION = '1.189.0';
 export const SAST_MAX_REPORT_BYTES = 256 * 1024;
 export const SAST_MAX_FINDINGS = 250;
+export const SAST_MAX_SOURCE_BYTES = 256 * 1024;
 
 export const sastRules = Object.freeze({
   'vio-python-shell-enabled': { severity: 'high', cwe: 'CWE-78' },
@@ -39,6 +40,16 @@ export const sastPath = z
           segment !== '' && segment !== '.' && segment !== '..' && segment.toLowerCase() !== '.git',
       ),
   );
+export function isSastSource(path: string, byteLength: number) {
+  return (
+    /\.(?:py|js|jsx|ts|tsx)$/.test(path) &&
+    Number.isSafeInteger(byteLength) &&
+    byteLength > 0 &&
+    byteLength <= SAST_MAX_SOURCE_BYTES &&
+    sastPath.safeParse(path).success
+  );
+}
+
 const line = z.int().min(1).max(1000000);
 const finding = z
   .strictObject({ ruleId: sastRuleId, path: sastPath, startLine: line, endLine: line })

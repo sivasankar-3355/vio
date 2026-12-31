@@ -122,6 +122,15 @@ async function main() {
   await writeFile('/tmp/receipt.json', JSON.stringify(receipt));
   const deadline = Date.now() + 35000;
   while (Date.now() < deadline) {
+    if (
+      await readFile('/tmp/complete-fixture', 'utf8').then(
+        () => true,
+        () => false,
+      )
+    ) {
+      console.log('Connected SAST path passed snapshot, report and network isolation checks.');
+      return;
+    }
     const requested = await readFile('/tmp/recheck', 'utf8').then(
       () => true,
       () => false,

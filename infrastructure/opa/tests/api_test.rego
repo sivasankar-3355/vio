@@ -185,3 +185,26 @@ test_sast_scope_is_issuer_and_finding_processing_only if {
 	decide("api", change(ctx, "/identity/workloadId", "sast-worker")) == common.denied
 	decide("api", change(ctx, "/request/executionId", scan_id)) == common.denied
 }
+
+test_result_reconciliation_identity if {
+	ctx := {
+		"identity": {"kind": "kubernetes-tokenreview", "workloadId": "finding-processing", "audience": "vio-worker-execution-reader"},
+		"request": {"method": "POST", "path": sprintf("/internal/v1/executions/%s/result/scope", [scan_id]), "destination": "worker-dispatcher", "executionId": scan_id},
+	}
+	decide("api", ctx) == common.allowed
+	decide("api", change(ctx, "/identity/workloadId", "workload-identity-issuer")) == common.denied
+	decide("api", change(ctx, "/identity/audience", "vio-api-gateway")) == common.denied
+	decide("api", change(ctx, "/request/executionId", other_id)) == common.denied
+}
+
+test_processed_result_identity if {
+	ctx := {
+		"identity": {"kind": "kubernetes-tokenreview", "workloadId": "orchestrator", "audience": "vio-finding-processing"},
+		"request": {"method": "GET", "path": sprintf("/internal/v1/scans/%s/executions/%s/result", [scan_id, other_id]), "destination": "finding-processing", "scanId": scan_id, "executionId": other_id},
+	}
+	decide("api", ctx) == common.allowed
+	decide("api", change(ctx, "/identity/workloadId", "sast-worker")) == common.denied
+	decide("api", change(ctx, "/identity/audience", "vio-api-gateway")) == common.denied
+	decide("api", change(ctx, "/request/method", "POST")) == common.denied
+	decide("api", change(ctx, "/request/scanId", other_id)) == common.denied
+}

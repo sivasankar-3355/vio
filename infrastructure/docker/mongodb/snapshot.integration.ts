@@ -29,6 +29,10 @@ import mongoose, { type Connection } from 'mongoose';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createScanRepository } from '../../../apps/api/src/scans/scan-repository';
 import { buildScanScope } from '../../../apps/api/src/scans/scan-policy';
+import { createFindingRepository as createPublicFindings } from '../../../apps/api/src/findings/finding-repository';
+import { createFindingRepository } from '../../../apps/finding-processing/src/persistence/finding-repository';
+import { createResultRecovery } from '../../../apps/finding-processing/src/persistence/result-recovery';
+import { createSastCollector } from '../../../apps/finding-processing/src/persistence/sast-collector';
 import { createSnapshotStreams } from '../../../apps/finding-processing/src/persistence/snapshot-streams';
 import { createArtifactRepository } from '../../../apps/finding-processing/src/persistence/artifact-repository';
 import { createSastIntake } from '../../../apps/finding-processing/src/persistence/sast-intake';
@@ -719,3 +723,159 @@ it('checks worker credentials independently and persists an idempotent scoped SA
     await rm(directory, { recursive: true, force: true });
   }
 }, 20000);
+
+it('reconciles terminal attempts, keeps exact-source provenance across retries and retains coverage after cleanup', async () => {
+  const checkout: ActiveWorkerExecution = {
+    scanId: randomUUID(),
+    executionId: randomUUID(),
+    attempt: 1,
+    action: 'repository-checkout',
+    serviceAccount: 'repository-checkout-worker',
+    jobUid: randomUUID(),
+    podUid: randomUUID(),
+    expiresAt: new Date(Date.now() + 120_000).toISOString(),
+  };
+  active.set(checkout.executionId, checkout);
+  const sink = output();
+  async function* entries() {
+    yield { path: 'app.py', content: Buffer.from('# synthetic input\n# second line\n') };
+  }
+  const manifest = await writeSnapshotArchive(entries(), sink.stream);
+  const snapshot = await streams.upload(
+    checkout,
+    { digest: manifest.digest, storedBytes: manifest.storedBytes, commitSha: 'b'.repeat(40) },
+    Readable.from([sink.bytes()]),
+  );
+  const publish = vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined);
+  const intake = createSastIntake(
+    owner,
+    async (worker) => isDeepStrictEqual(active.get(worker.executionId), worker),
+    publish,
+  );
+  const authority = new Map<string, unknown>();
+  const audit = vi.fn<(event: unknown) => Promise<void>>().mockResolvedValue(undefined);
+  const collector = createSastCollector(owner, async (id) => authority.get(id), audit);
+  async function submit(
+    findings: { ruleId: string; path: string; startLine: number; endLine: number }[],
+    outcome = 'scanned',
+  ) {
+    const worker: SastWorkerAuthority = {
+      ...checkout,
+      executionId: randomUUID(),
+      jobUid: randomUUID(),
+      podUid: randomUUID(),
+      action: 'sast',
+      serviceAccount: 'sast-worker',
+      snapshot,
+      assignmentId: randomUUID(),
+    };
+    active.set(worker.executionId, worker);
+    const startedAt = new Date().toISOString();
+    const report = {
+      schemaVersion: 1,
+      tool: 'semgrep',
+      toolVersion: SAST_VERSION,
+      ruleset: SAST_RULESET,
+      executionId: worker.executionId,
+      scanId: worker.scanId,
+      attempt: worker.attempt,
+      ...snapshot,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      outcome,
+      scannedFiles: 1,
+      omittedFiles: 0,
+      findings,
+    };
+    const artifactId = await intake(worker, report);
+    const terminal = {
+      ...worker,
+      startedAt,
+      completedAt: new Date().toISOString(),
+      status: 'COMPLETED',
+    };
+    authority.set(worker.executionId, terminal);
+    return { artifactId, worker, terminal };
+  }
+  const match = { ruleId: 'vio-python-shell-enabled', path: 'app.py', startLine: 1, endLine: 1 };
+  const first = await submit([match]);
+  const running = { ...first.worker, startedAt: first.terminal.startedAt, status: 'RUNNING' };
+  authority.set(first.worker.executionId, running);
+  await expect(collector({ artifactId: first.artifactId })).rejects.toMatchObject({
+    code: 'unavailable',
+  });
+  const recovery = createResultRecovery(owner, publish);
+  await expect(recovery.republish(first.worker.scanId, first.artifactId)).resolves.toBe(true);
+  authority.set(first.worker.executionId, { ...first.terminal, scanId: randomUUID() });
+  await expect(collector({ artifactId: first.artifactId })).rejects.toMatchObject({
+    code: 'denied',
+  });
+  authority.set(first.worker.executionId, first.terminal);
+  audit.mockRejectedValueOnce(new Error('Audit unavailable'));
+  await expect(collector({ artifactId: first.artifactId })).rejects.toThrow();
+  expect(await createFindingRepository(owner).listFindings(checkout.scanId)).toEqual([]);
+  const duplicateSource = await submit([match, { ...match, startLine: 2, endLine: 2 }]);
+  const [one, two] = await Promise.all([
+    collector({ artifactId: first.artifactId }),
+    collector({ artifactId: duplicateSource.artifactId }),
+  ]);
+  expect(one).toMatchObject({ outcome: 'processed', findingCount: 1 });
+  expect(two).toMatchObject({ outcome: 'processed', findingCount: 2 });
+  expect(await collector({ artifactId: first.artifactId })).toEqual(one);
+  const records = await createFindingRepository(owner).listFindings(checkout.scanId);
+  expect(records).toHaveLength(2);
+  expect(records.find((row) => row.evidence.length === 2)?.evidence).toEqual(
+    expect.arrayContaining(
+      [first.artifactId, duplicateSource.artifactId].map((artifactId) => ({
+        kind: 'artifact',
+        artifactId,
+      })),
+    ),
+  );
+  expect(records[0].risk).toMatchObject({
+    priority: 'high',
+    evaluationVersion: 'severity-ordinal-v1',
+  });
+  const clean = await submit([]);
+  expect(await collector({ artifactId: clean.artifactId })).toMatchObject({
+    outcome: 'processed',
+    findingCount: 0,
+  });
+  const partial = await submit([], 'partial');
+  expect(await collector({ artifactId: partial.artifactId })).toMatchObject({
+    outcome: 'partial',
+    findingCount: 0,
+  });
+  const invalid = await submit([{ ...match, startLine: 3, endLine: 3 }]);
+  await expect(collector({ artifactId: invalid.artifactId })).rejects.toMatchObject({
+    code: 'denied',
+  });
+  await expect(collector({ artifactId: invalid.artifactId, raw: 'forbidden' })).rejects.toThrow();
+
+  const artifact = await createArtifactRepository(owner).findById(
+    checkout.scanId,
+    first.artifactId,
+  );
+  if (!artifact?.validatedAt || !artifact.validated) throw new Error('Fixture artifact missing');
+  // Advance only this fixture's retention clock by updating server-controlled test metadata.
+  await owner.db
+    ?.collection<{ _id: string; expiresAt: Date }>('artifacts')
+    .updateOne(
+      { _id: { $eq: first.artifactId } },
+      { $set: { expiresAt: new Date(+artifact.validatedAt + 1) } },
+    );
+  await new Promise((resolve) => setTimeout(resolve, 4));
+  expect(await recovery.clean(checkout.scanId, first.artifactId)).toBe(true);
+  expect(
+    await createArtifactRepository(owner).findById(checkout.scanId, first.artifactId),
+  ).toMatchObject({ status: 'DELETED', summary: one });
+  expect(await collector({ artifactId: first.artifactId })).toEqual(one);
+  const api = createPublicFindings(gateway);
+  const page = await api.list({ page: 1, limit: 1 }, checkout.scanId);
+  expect(page).toMatchObject({
+    hasNextPage: true,
+    data: [{ scanId: checkout.scanId, severity: 'high' }],
+  });
+  expect(JSON.stringify(page)).not.toContain(first.artifactId);
+  expect((await api.list({ page: 1, limit: 1 }, randomUUID())).data).toEqual([]);
+}, 15_000);

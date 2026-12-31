@@ -112,6 +112,8 @@ The Result Collector authenticates and authorizes worker submissions, verifies t
 
 Repository checkout follows a separate snapshot validation and binding path. It bypasses vulnerability normalization and risk scoring. The authorized result API provides processed findings, result status, and execution summaries for the Orchestrator. Kubernetes workload management remains exclusively with the Dispatcher.
 
+The approved Module 11 fixture adds a Finding Processing-only result reconciliation read at the Dispatcher. It reuses private peer authentication and an exact OPA permission and can return the eligible terminal state of the accepted attempt. The existing worker credential lookup remains active-only. Finding Processing records an intake receipt and the durable processed outcome on the existing scanner-report artifact. A separate read-only Orchestrator result contract requires authenticated peer identity, independently verified scan assignment and an OPA decision. Only durable, complete coverage can count toward successful scanner execution. The Orchestrator result listener and production consumers stay disabled.
+
 The service imports the Finding Normalizer, Risk Engine, Shared Types, Scanner SDK, Database, Queue, and Observability shared Nx libraries.
 
 - **Finding Normalizer** maps validated outputs to a common finding schema and deduplicates equivalent findings. It preserves scanner identity, original severity, confidence, and redacted evidence, plus commit, file, and code location where applicable.
