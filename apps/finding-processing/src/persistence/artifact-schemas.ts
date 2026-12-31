@@ -3,6 +3,8 @@ import {
   ARTIFACT_STATUSES,
   ARTIFACT_TYPES,
   SCAN_ACTION_IDS,
+  PROTECTED_SCANNERS,
+  isProtectedScanner,
   type ArtifactChecksum,
   type ArtifactSize,
   type ArtifactStatus,
@@ -98,10 +100,10 @@ export const artifactDocument = association
     const wasValidated = !!validated;
     return (
       (!stagedFileId ||
-        (record.workerType === 'sast' &&
+        (isProtectedScanner(record.workerType) &&
           (!validated || stagedFileId === validated.storage.fileId))) &&
       (!receipt ||
-        (record.workerType === 'sast' &&
+        (isProtectedScanner(record.workerType) &&
           wasValidated &&
           +receipt.acceptedAt === Number(validatedAt))) &&
       (!summary || !!receipt) &&
@@ -145,6 +147,7 @@ export const artifactChange = z
       validated: validatedMetadata,
       expiresAt: z.date().optional(),
       receipt: receiptBinding.optional(),
+      workerType: z.enum(PROTECTED_SCANNERS).optional(),
     }),
     z.strictObject({ expected: status, next: z.literal('REJECTED'), failureCode }),
     z.strictObject({ expected: status, next: z.literal('EXPIRED') }),
@@ -154,4 +157,8 @@ export const artifactChange = z
       binaryCleanupConfirmed: z.literal(true),
     }),
   ])
-  .refine(({ expected, next }) => canTransitionArtifact(expected, next));
+  .refine(
+    (change) =>
+      canTransitionArtifact(change.expected, change.next) &&
+      (change.next !== 'AVAILABLE' || !change.workerType || !!change.receipt),
+  );

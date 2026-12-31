@@ -1,3 +1,4 @@
+import { isScaLock } from '@vio/scanner-sdk';
 import { SCAN_ACTION_IDS, type ScannerId } from '@vio/shared-types';
 import { z } from 'zod';
 
@@ -72,7 +73,13 @@ const modelProposal = z
 
 type Applicability = 'detected' | 'uncertain' | 'not-applicable';
 type Mode = 'planned' | 'unavailable' | 'out-of-scope' | 'not-applicable';
-type Entry = Readonly<{ action: ScannerId; applicability: Applicability; mode: Mode }>;
+type Evidence = 'supported-lock-observed' | 'other-dependency-input' | 'not-observed';
+type Entry = Readonly<{
+  action: ScannerId;
+  applicability: Applicability;
+  mode: Mode;
+  dependencyEvidence?: Evidence;
+}>;
 
 export function preparePlan(
   input: unknown,
@@ -102,6 +109,13 @@ export function preparePlan(
     throw new Error('Inventory signals unavailable');
   }
 
+  const dependencyEvidence: Evidence = report.ecosystems.some(
+    ({ name, paths }) => name === 'npm' && paths.some(isScaLock),
+  )
+    ? 'supported-lock-observed'
+    : report.ecosystems.length
+      ? 'other-dependency-input'
+      : 'not-observed';
   const entries = scanners.map((action): Entry => {
     const applicability = detected.has(action)
       ? 'detected'
@@ -116,7 +130,12 @@ export function preparePlan(
           : !available.includes(action) || (action === 'iac' && applicability !== 'detected')
             ? 'unavailable'
             : 'planned';
-    return Object.freeze({ action, applicability, mode });
+    return Object.freeze({
+      action,
+      applicability,
+      mode,
+      ...(action === 'sca' && { dependencyEvidence }),
+    });
   });
 
   return {

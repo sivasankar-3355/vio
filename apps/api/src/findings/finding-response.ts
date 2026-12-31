@@ -1,5 +1,6 @@
 import {
   FINDING_CONFIDENCES,
+  OSV_ADVISORY_ID,
   type FindingLocation,
   type VulnerabilityClassification,
 } from '@vio/shared-types';
@@ -156,6 +157,7 @@ export function toFindingResponse(input: unknown, matches: ReadonlyMap<string, R
   }
   const finding = otherFinding.parse(input);
   const selected = matches.get(finding._id);
+  const advisory = z.string().max(60).regex(OSV_ADVISORY_ID).safeParse(finding.provenance.ruleId);
   const safeEvidence = finding.evidence
     .map((entry) => evidence.safeParse(entry))
     .flatMap((entry) => (entry.success ? [entry.data] : []))
@@ -168,6 +170,10 @@ export function toFindingResponse(input: unknown, matches: ReadonlyMap<string, R
     originalSeverity: finding.originalSeverity,
     provenance: finding.provenance,
     classification: finding.classification,
+    ...(finding.category === 'sca' &&
+      advisory.success && {
+        advisoryUrl: `https://osv.dev/vulnerability/${advisory.data}`,
+      }),
     location: finding.location,
     evidence: safeEvidence,
     remediations:

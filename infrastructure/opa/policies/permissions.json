@@ -1,6 +1,6 @@
 {
   "vio_permissions": {
-    "revision": "vio-10-connected-fixture",
+    "revision": "vio-12.1-sca",
     "grants": [
       {
         "category": "credential_issuance",
@@ -236,6 +236,34 @@
       {
         "category": "credential_issuance",
         "workload": "sast-worker",
+        "action": "result:submit",
+        "destination": "finding-processing",
+        "audience": "vio-finding-processing"
+      },
+      {
+        "category": "api",
+        "workload": "sca-worker",
+        "action": "snapshot:read",
+        "destination": "finding-processing",
+        "audience": "vio-finding-processing"
+      },
+      {
+        "category": "api",
+        "workload": "sca-worker",
+        "action": "result:submit",
+        "destination": "finding-processing",
+        "audience": "vio-finding-processing"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "sca-worker",
+        "action": "snapshot:read",
+        "destination": "finding-processing",
+        "audience": "vio-finding-processing"
+      },
+      {
+        "category": "credential_issuance",
+        "workload": "sca-worker",
         "action": "result:submit",
         "destination": "finding-processing",
         "audience": "vio-finding-processing"

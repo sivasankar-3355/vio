@@ -127,7 +127,7 @@ The eight worker types are deterministic execution components with registered ca
 | --- | --- |
 | **Repository Checkout** | Clones authorized public GitHub repositories with restricted egress to approved destinations, SSRF and unsafe redirect protections, and repository size, resource and time limits. Pins the commit SHA and produces an immutable snapshot. Repository scripts, hooks, and application code are prohibited from execution. |
 | **SAST** | Uses Semgrep with controlled security rules. |
-| **SCA** | Uses OSV-Scanner against supported manifests and lockfiles. |
+| **SCA** | Uses pinned OSV-Scanner against resolved lockfile coordinates and an operator-approved offline advisory database. Module 12.1 supports npm lockfiles and reuses the existing protected scanner credential, snapshot and result contracts for the exact SCA worker identity. |
 | **Secrets** | Uses Gitleaks. Redacts discovered secret values before persistence, logging, or LLM processing. |
 | **API Security** | Performs static OpenAPI, contract, and source checks. Arbitrary active API testing is prohibited. |
 | **Container Security** | Uses Trivy for supported images and configuration, inspects Dockerfiles and Kubernetes and other container configurations, and recommends runtime hardening where evidence supports it. Building arbitrary untrusted Dockerfiles on the host is prohibited. |

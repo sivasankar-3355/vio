@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   OPERATION_TOKEN_ISSUER,
+  PROTECTED_SCANNERS,
+  WORKER_SERVICE_ACCOUNTS,
   WORKER_TOKEN_ACTIONS,
   WORKER_TOKEN_AUDIENCE,
   WORKER_TOKEN_TYPE,
-  type SastWorkerAuthority,
+  type ScannerWorkerAuthority,
 } from '@vio/shared-types';
 import { SignJWT } from 'jose';
 import { z } from 'zod';
@@ -17,24 +19,26 @@ import {
 import type { loadSigningKeys } from './signing-keys';
 
 const request = workerBindingRequest.extend({ action: z.enum(WORKER_TOKEN_ACTIONS) });
-const authority = activeWorkerExecution.extend({
-  action: z.literal('sast'),
-  serviceAccount: z.literal('sast-worker'),
-  assignmentId: z.uuidv4(),
-  snapshot: activeWorkerExecution.shape.snapshot.unwrap(),
-});
+const authority = activeWorkerExecution
+  .extend({
+    action: z.enum(PROTECTED_SCANNERS),
+    serviceAccount: z.enum(['sast-worker', 'sca-worker']),
+    assignmentId: z.uuidv4(),
+    snapshot: activeWorkerExecution.shape.snapshot.unwrap(),
+  })
+  .refine(({ action, serviceAccount }) => serviceAccount === WORKER_SERVICE_ACCOUNTS[action]);
 
-export interface SastIssuanceContext {
-  readonly execution: SastWorkerAuthority;
+export interface ScannerIssuanceContext {
+  readonly execution: ScannerWorkerAuthority;
   readonly action: (typeof WORKER_TOKEN_ACTIONS)[number];
   readonly audience: typeof WORKER_TOKEN_AUDIENCE;
 }
 
-export function createSastIssuer(
+export function createScannerIssuer(
   keys: Awaited<ReturnType<typeof loadSigningKeys>>,
   read: (executionId: string) => Promise<unknown>,
-  authorize: (input: SastIssuanceContext) => Promise<boolean>,
-  record: (input: SastIssuanceContext) => Promise<void>,
+  authorize: (input: ScannerIssuanceContext) => Promise<boolean>,
+  record: (input: ScannerIssuanceContext) => Promise<void>,
   review?: Parameters<typeof createWorkerBindingVerifier>[1],
 ) {
   return async (bootstrap: unknown, input: unknown): Promise<string | null> => {

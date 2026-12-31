@@ -1,9 +1,13 @@
-import { PROCESSED_RESULT_AUDIENCE, PROCESSED_RESULT_ROUTE } from '@vio/shared-types';
+import {
+  PROCESSED_RESULT_AUDIENCE,
+  PROCESSED_RESULT_ROUTE,
+  PROTECTED_SCANNERS,
+} from '@vio/shared-types';
 import express from 'express';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { createArtifactRepository } from './persistence/artifact-repository';
-import { sastReportId } from './persistence/sast-intake';
+import { scannerReportId } from './persistence/scanner-intake';
 import { uuid } from './persistence/schemas';
 
 const caller = z.strictObject({
@@ -16,6 +20,7 @@ const context = z.strictObject({
   scanId: uuid,
   executionId: uuid,
   assignmentId: uuid,
+  action: z.enum(PROTECTED_SCANNERS).default('sast'),
   attempt: z.int().min(1).max(9),
   status: z.literal('RUNNING'),
   assignmentExpiresAt: z.iso.datetime({ precision: 3 }),
@@ -70,12 +75,15 @@ export function createProcessedResultApp(
         Date.parse(scope.data.assignmentExpiresAt) <= Date.now()
       )
         return void response.sendStatus(403);
-      const { assignmentId, attempt, snapshot } = scope.data;
-      const artifact = await artifacts.findById(scan.data, sastReportId(execution.data, attempt));
+      const { assignmentId, attempt, snapshot, action } = scope.data;
+      const artifact = await artifacts.findById(
+        scan.data,
+        scannerReportId(execution.data, attempt, action),
+      );
       if (
         !artifact ||
         artifact.type !== 'scanner-report' ||
-        artifact.workerType !== 'sast' ||
+        artifact.workerType !== action ||
         artifact.executionId !== execution.data ||
         artifact.receipt?.assignmentId !== assignmentId ||
         artifact.receipt.attempt !== attempt ||
@@ -84,7 +92,8 @@ export function createProcessedResultApp(
       )
         return void response.sendStatus(404);
       if (!artifact.summary) return void response.sendStatus(404);
-      const { outcome, scannedFiles, omittedFiles, findingCount } = artifact.summary;
+      const { outcome, scannedFiles, omittedFiles, findingCount, scannerOutcome } =
+        artifact.summary;
       response.json({
         scanId: scan.data,
         executionId: execution.data,
@@ -94,6 +103,7 @@ export function createProcessedResultApp(
         scannedFiles,
         omittedFiles,
         findingCount,
+        ...(scannerOutcome && { scannerOutcome }),
       });
     } catch {
       response.sendStatus(503);

@@ -1,7 +1,8 @@
+import { SCA_OUTCOMES } from '@vio/scanner-sdk';
 import { z } from 'zod';
-import { sastWorkerAuthority } from '../sast-worker-auth';
+import { scannerWorkerAuthority } from '../scanner-worker-auth';
 
-export const receiptBinding = sastWorkerAuthority.pick({
+export const receiptBinding = scannerWorkerAuthority.pick({
   assignmentId: true,
   attempt: true,
   jobUid: true,
@@ -19,10 +20,11 @@ export const resultSummary = z.strictObject({
   scannedFiles: z.int().min(0).max(2000),
   omittedFiles: z.int().min(0).max(2000),
   findingCount: z.int().min(0).max(250),
+  scannerOutcome: z.enum(SCA_OUTCOMES).optional(),
 });
 
-export const resultAuthority = sastWorkerAuthority
-  .extend({
+export const resultAuthority = scannerWorkerAuthority
+  .safeExtend({
     status: z.enum(['RUNNING', 'COMPLETED', 'FAILED', 'TIMED_OUT']),
     startedAt: z.iso.datetime({ precision: 3 }),
     completedAt: z.iso.datetime({ precision: 3 }).optional(),

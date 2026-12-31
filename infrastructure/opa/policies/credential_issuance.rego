@@ -32,5 +32,5 @@ target(assignment) := {"repositoryUrl": assignment.repository.canonicalUrl, "sna
 
 decision := common.allowed if {
 	ctx := common.context("credential_issuance")
-	data.vio.sast_worker.request_allowed(ctx, "credential_issuance")
+	data.vio.scanner_worker.request_allowed(ctx, "credential_issuance")
 }

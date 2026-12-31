@@ -2,9 +2,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
   WORKER_SERVICE_ACCOUNTS,
+  isProtectedScanner,
   type ActiveWorkerExecution,
   type DispatcherScopeRequest,
-  type SastWorkerAuthority,
+  type ScannerWorkerAuthority,
 } from '@vio/shared-types';
 import { currentScope, dispatchGrant, executionId } from './dispatch-contracts';
 import type { createExecutionStateRepository } from './persistence/execution-states';
@@ -114,29 +115,25 @@ export function createFixtureDispatcher(
       return bound.execution;
     },
 
-    async readSastAuthority(id: string): Promise<SastWorkerAuthority | null> {
+    async readScannerAuthority(id: string): Promise<ScannerWorkerAuthority | null> {
       const bound = await readAuthority(id);
       if (!bound) return null;
       const { execution, assignmentId } = bound;
-      if (
-        execution.action !== 'sast' ||
-        execution.serviceAccount !== WORKER_SERVICE_ACCOUNTS.sast ||
-        !execution.snapshot
-      )
-        return null;
+      if (!isProtectedScanner(execution.action) || !execution.snapshot) return null;
       return {
         ...execution,
         assignmentId,
         action: execution.action,
-        serviceAccount: execution.serviceAccount,
+        serviceAccount: WORKER_SERVICE_ACCOUNTS[execution.action],
         snapshot: execution.snapshot,
       };
     },
 
-    async readSastResultAuthority(id: string) {
+    async readScannerResultAuthority(id: string) {
       if (!executionId.safeParse(id).success) return null;
       const current = await authorize(id, true);
-      if (current?.grant.action !== 'sast' || !current.grant.snapshot) return null;
+      if (!current || !isProtectedScanner(current.grant.action) || !current.grant.snapshot)
+        return null;
       const state = await states.findById(id);
       if (
         !state?.startedAt ||
@@ -157,8 +154,8 @@ export function createFixtureDispatcher(
         attempt: state.attemptCount,
         jobUid: state.job.uid,
         podUid: state.job.podUid,
-        serviceAccount: WORKER_SERVICE_ACCOUNTS.sast,
-        action: 'sast' as const,
+        serviceAccount: WORKER_SERVICE_ACCOUNTS[current.grant.action],
+        action: current.grant.action,
         snapshot: current.grant.snapshot,
         expiresAt: new Date(Math.min(+state.deadlineAt, current.expiresAt)).toISOString(),
         status: state.status,

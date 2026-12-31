@@ -1,10 +1,10 @@
 import { WORKER_ISSUANCE_ROUTE } from '@vio/shared-types';
 import express from 'express';
 import { z } from 'zod';
-import type { createSastIssuer } from './issue-sast';
+import type { createScannerIssuer } from './issue-scanner';
 
 /** Private acceptance listener. Startup never mounts it. */
-export function createSastIssuerApp(issue: ReturnType<typeof createSastIssuer>) {
+export function createScannerIssuerApp(issue: ReturnType<typeof createScannerIssuer>) {
   const app = express();
   app.disable('x-powered-by');
   app.disable('trust proxy');

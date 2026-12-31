@@ -346,10 +346,21 @@ export interface ActiveWorkerExecution extends WorkerExecutionBinding {
   readonly snapshot?: SnapshotReference;
 }
 
-/** Read-only authority for the isolated Module 10 SAST execution. */
-export interface SastWorkerAuthority extends ActiveWorkerExecution {
+export const PROTECTED_SCANNERS = Object.freeze(['sast', 'sca'] as const);
+export type ProtectedScanner = (typeof PROTECTED_SCANNERS)[number];
+
+export function isProtectedScanner(action: ScanActionId): action is ProtectedScanner {
+  return action === 'sast' || action === 'sca';
+}
+
+/** Read-only authority for isolated scanner executions. */
+export interface ScannerWorkerAuthority extends ActiveWorkerExecution {
   readonly assignmentId: string;
-  readonly action: 'sast';
-  readonly serviceAccount: typeof WORKER_SERVICE_ACCOUNTS.sast;
+  readonly action: ProtectedScanner;
+  readonly serviceAccount: (typeof WORKER_SERVICE_ACCOUNTS)[ProtectedScanner];
   readonly snapshot: SnapshotReference;
 }
+
+// URL-safe identifiers supplied by the offline OSV advisory source.
+export const OSV_ADVISORY_ID =
+  /^(?:CVE-\d{4}-\d{4,}|GHSA-[23456789cfghjmpqrvwx]{4}(?:-[23456789cfghjmpqrvwx]{4}){2}|(?:OSV|MAL)-[A-Z0-9]+(?:-[A-Z0-9]+)*)$/;

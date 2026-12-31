@@ -104,3 +104,7 @@ The disposable consumer reads one artifact UUID from the existing BullMQ results
 The connected Kind runner used real TokenReview, OPA and journaled Audit with a synthetic snapshot and scan authority. It verified that the limited BullMQ consumer can process a report from a completed Job and that the restricted API database reader can paginate the normalized findings. See [project progress](../../PROGRESS.md#module-11-finding-processing) for the recorded results.
 
 A trusted worker can still misrepresent how it ran its scanner. Metadata checks and immutable source evidence constrain that risk. They cannot independently prove scanner completeness or safe repository naming. Production Orchestrator transport, subject-to-assignment handoff verification, automatic retention scheduling, additional scanner adapters and any live consumer remain deferred.
+
+## Module 12.1 SCA result processing
+
+The protected scanner pipeline also accepts SCA results from the exact `sca-worker` / `sca` execution pair. It retains the existing worker issuance and submission routes and terminal execution lookup. The collector checks the pinned advisory database metadata and repository lockfile coordinates against the authoritative snapshot. Database availability, expiry and unsupported coverage are recorded in the SCA summary. The API read model exposes processed advisory fields without GridFS IDs, scanner output or dependency install scripts. See the [SCA worker contract](../../workers/sca/README.md) for supported inputs, resource bounds and live release gates.

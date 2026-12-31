@@ -51,7 +51,7 @@
     "zod": "^4.6.7"
   },
   "scripts": {
-    "lint": "nx run-many -t lint --parallel=2 && eslint apps/tool-gateway apps/worker-dispatcher apps/orchestrator apps/finding-processing apps/repository-intelligence workers/repository-checkout workers/sast apps/audit-service apps/memory-service infrastructure/docker/mongodb/database-*.mjs infrastructure/docker/mongodb/provision-database.mjs",
+    "lint": "nx run-many -t lint --parallel=2 && eslint apps/tool-gateway apps/worker-dispatcher apps/orchestrator apps/finding-processing apps/repository-intelligence workers apps/audit-service apps/memory-service infrastructure/docker/mongodb/database-*.mjs infrastructure/docker/mongodb/provision-database.mjs",
     "format": "prettier --write \"**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs,json,html,scss,css,yml,yaml}\" README.md .prettierrc",
     "format:check": "prettier --check \"**/*.{ts,tsx,cts,mts,js,jsx,cjs,mjs,json,html,scss,css,yml,yaml}\" README.md .prettierrc",
     "typecheck": "nx run-many -t typecheck --parallel=2 && tsc --noEmit -p tsconfig.services.json",

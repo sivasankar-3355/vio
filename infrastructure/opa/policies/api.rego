@@ -133,7 +133,7 @@ decision := common.allowed if {
 
 decision := common.allowed if {
 	ctx := common.context("api")
-	data.vio.sast_worker.request_allowed(ctx, "api")
+	data.vio.scanner_worker.request_allowed(ctx, "api")
 }
 
 # The Dispatcher still verifies the grant, its current attempt and authoritative scan.

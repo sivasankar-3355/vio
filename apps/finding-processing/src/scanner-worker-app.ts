@@ -2,21 +2,21 @@ import express from 'express';
 import {
   WORKER_RESULT_ROUTE,
   WORKER_SNAPSHOT_ROUTE,
-  type SastWorkerAuthority,
+  type ScannerWorkerAuthority,
   type WorkerTokenAction,
 } from '@vio/shared-types';
 import { SAST_MAX_REPORT_BYTES } from '@vio/scanner-sdk';
 import type { createSnapshotStreams } from './persistence/snapshot-streams';
-import { SastIntakeError } from './persistence/sast-intake';
-import type { createSastWorkerAuthorizer } from './sast-worker-auth';
+import { ScannerIntakeError } from './persistence/scanner-intake';
+import type { createScannerWorkerAuthorizer } from './scanner-worker-auth';
 
-type Audit = (action: WorkerTokenAction, worker: SastWorkerAuthority) => Promise<void>;
+type Audit = (action: WorkerTokenAction, worker: ScannerWorkerAuthority) => Promise<void>;
 
-export function createSastWorkerApp(
-  verify: ReturnType<typeof createSastWorkerAuthorizer>,
+export function createScannerWorkerApp(
+  verify: ReturnType<typeof createScannerWorkerAuthorizer>,
   audit: Audit,
   snapshots: Pick<ReturnType<typeof createSnapshotStreams>, 'describeForWorker' | 'download'>,
-  intake: (worker: SastWorkerAuthority, input: unknown) => Promise<string>,
+  intake: (worker: ScannerWorkerAuthority, input: unknown) => Promise<string>,
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -24,7 +24,7 @@ export function createSastWorkerApp(
   app.enable('strict routing');
   app.enable('case sensitive routing');
 
-  const authenticated = new WeakMap<express.Request, SastWorkerAuthority>();
+  const authenticated = new WeakMap<express.Request, ScannerWorkerAuthority>();
 
   function authorized(action: WorkerTokenAction): express.RequestHandler {
     return async (request, response, next) => {
@@ -72,7 +72,7 @@ export function createSastWorkerApp(
 
   const errors: express.ErrorRequestHandler = (error: unknown, _request, response, _next) => {
     if (response.headersSent) return void response.destroy();
-    if (error instanceof SastIntakeError) {
+    if (error instanceof ScannerIntakeError) {
       response.sendStatus(
         { invalid: 400, denied: 403, conflict: 409, unavailable: 503 }[error.code],
       );

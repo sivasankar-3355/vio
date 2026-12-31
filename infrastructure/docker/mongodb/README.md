@@ -68,7 +68,7 @@ Provisioning prepares `findings` and `remediation_recommendations` for Finding P
 
 ## Artifact metadata provisioning
 
-Provisioning prepares `artifacts` metadata. The configured future GridFS bucket is also named `artifacts`. The distinct `artifacts.files` and `artifacts.chunks` collections remain outside runtime access. See [future storage](../../../docs/database-security.md#future-storage).
+Provisioning prepares `artifacts` metadata. The configured future GridFS bucket is also named `artifacts`. The distinct `artifacts.files` and `artifacts.chunks` collections remain outside runtime access. The Module 12.1 provisioning path recognizes the exact Module 11 artifact validator and checks existing documents before allowing SCA report staging, receipts and optional scanner outcomes. It needs no backfill or role changes. See [future storage](../../../docs/database-security.md#future-storage).
 
 ### Audit and memory metadata provisioning
 

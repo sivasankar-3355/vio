@@ -1,20 +1,20 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { SAST_MAX_REPORT_BYTES, sastReport } from '@vio/scanner-sdk';
-import type { SastWorkerAuthority } from '@vio/shared-types';
+import { SAST_MAX_REPORT_BYTES, SCA_REPORT_LIMIT, sastReport, scaReport } from '@vio/scanner-sdk';
+import type { ProtectedScanner, ScannerWorkerAuthority } from '@vio/shared-types';
 import { mongo, type Connection } from 'mongoose';
 import { createArtifactRepository } from './artifact-repository';
 
-export class SastIntakeError extends Error {
+export class ScannerIntakeError extends Error {
   constructor(readonly code: 'invalid' | 'denied' | 'conflict' | 'unavailable') {
-    super('SAST result rejected');
+    super('Scanner result rejected');
   }
 }
 
-export function sastReportId(executionId: string, attempt: number) {
+export function scannerReportId(executionId: string, attempt: number, scanner: ProtectedScanner) {
   const bytes = createHash('sha256')
-    .update(`vio:sast-report:1:${executionId}:${attempt}`, 'ascii')
+    .update(`vio:${scanner}-report:1:${executionId}:${attempt}`, 'ascii')
     .digest();
   bytes[6] = (bytes[6] & 15) | 64;
   bytes[8] = (bytes[8] & 63) | 128;
@@ -22,12 +22,12 @@ export function sastReportId(executionId: string, attempt: number) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export function createSastIntake(
+export function createScannerIntake(
   connection: Pick<Connection, 'db'>,
-  current: (expected: SastWorkerAuthority) => Promise<boolean>,
+  current: (expected: ScannerWorkerAuthority) => Promise<boolean>,
   publish: (artifactId: string) => Promise<void>,
 ) {
-  if (!connection.db) throw new SastIntakeError('unavailable');
+  if (!connection.db) throw new ScannerIntakeError('unavailable');
   const db = connection.db;
   const repo = createArtifactRepository(connection);
   const writeConcern = { w: 'majority', journal: true } as const;
@@ -40,14 +40,14 @@ export function createSastIntake(
   const files = db.collection('artifacts.files', { writeConcern });
   const chunks = db.collection('artifacts.chunks', { writeConcern });
 
-  async function requireCurrent(worker: SastWorkerAuthority) {
+  async function requireCurrent(worker: ScannerWorkerAuthority) {
     if (Date.parse(worker.expiresAt) <= Date.now() || (await current(worker)) !== true)
-      throw new SastIntakeError('denied');
+      throw new ScannerIntakeError('denied');
   }
 
-  return async (worker: SastWorkerAuthority, value: unknown) => {
-    const parsed = sastReport.safeParse(value);
-    if (!parsed.success) throw new SastIntakeError('invalid');
+  return async (worker: ScannerWorkerAuthority, value: unknown) => {
+    const parsed = (worker.action === 'sast' ? sastReport : scaReport).safeParse(value);
+    if (!parsed.success) throw new ScannerIntakeError('invalid');
     const report = parsed.data;
     if (
       report.scanId !== worker.scanId ||
@@ -56,25 +56,37 @@ export function createSastIntake(
       report.artifactId !== worker.snapshot.artifactId ||
       report.commitSha !== worker.snapshot.commitSha
     )
-      throw new SastIntakeError('denied');
+      throw new ScannerIntakeError('denied');
     const bytes = Buffer.from(JSON.stringify(report));
-    if (bytes.length > SAST_MAX_REPORT_BYTES) throw new SastIntakeError('invalid');
+    if (bytes.length > (worker.action === 'sast' ? SAST_MAX_REPORT_BYTES : SCA_REPORT_LIMIT))
+      throw new ScannerIntakeError('invalid');
 
     await requireCurrent(worker);
-    const id = sastReportId(worker.executionId, worker.attempt);
+    const id = scannerReportId(worker.executionId, worker.attempt, worker.action);
     const digest = createHash('sha256').update(bytes).digest('hex');
     const fileId = new mongo.ObjectId();
     if (
-      !(await repo.reserveSastReport(report.scanId, report.executionId, id, fileId.toHexString()))
+      !(await repo.reserveScannerReport(
+        report.scanId,
+        report.executionId,
+        id,
+        worker.action,
+        fileId.toHexString(),
+      ))
     ) {
       const existing = await repo.findById(report.scanId, id);
       if (
         existing?.status !== 'AVAILABLE' ||
         existing.executionId !== report.executionId ||
+        existing.workerType !== worker.action ||
+        existing.receipt?.assignmentId !== worker.assignmentId ||
+        existing.receipt.attempt !== worker.attempt ||
+        existing.receipt.jobUid !== worker.jobUid ||
+        existing.receipt.podUid !== worker.podUid ||
         existing.validated?.type !== 'scanner-report' ||
         existing.validated.checksum.digest !== digest
       )
-        throw new SastIntakeError('conflict');
+        throw new ScannerIntakeError('conflict');
     } else {
       let stage: 'UPLOADING' | 'VALIDATING' = 'UPLOADING';
       let publishingMetadata = false;
@@ -91,6 +103,7 @@ export function createSastIntake(
           expected: stage,
           next: 'AVAILABLE',
           expiresAt: new Date(Date.now() + 30 * 60_000),
+          workerType: worker.action,
           receipt: {
             assignmentId: worker.assignmentId,
             attempt: worker.attempt,
@@ -126,7 +139,7 @@ export function createSastIntake(
             // Leave ambiguous or failed cleanup for controlled reconciliation.
           }
         }
-        throw new SastIntakeError('unavailable');
+        throw new ScannerIntakeError('unavailable');
       }
     }
     await requireCurrent(worker);
@@ -134,7 +147,7 @@ export function createSastIntake(
       await publish(id);
     } catch {
       // A retry uses the same verified digest and reference; it never creates a new report.
-      throw new SastIntakeError('unavailable');
+      throw new ScannerIntakeError('unavailable');
     }
     return id;
   };

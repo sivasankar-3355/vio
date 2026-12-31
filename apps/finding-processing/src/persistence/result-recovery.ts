@@ -1,6 +1,7 @@
+import { isProtectedScanner } from '@vio/shared-types';
 import { mongo, type Connection } from 'mongoose';
 import { createArtifactRepository } from './artifact-repository';
-import { SastIntakeError } from './sast-intake';
+import { ScannerIntakeError } from './scanner-intake';
 
 const retentionMs = 30 * 60 * 1000;
 
@@ -10,7 +11,7 @@ export function createResultRecovery(
   publish: (id: string) => Promise<void>,
 ) {
   const db = connection.db;
-  if (!db) throw new SastIntakeError('unavailable');
+  if (!db) throw new ScannerIntakeError('unavailable');
   const repo = createArtifactRepository(connection);
   const writeConcern = { w: 'majority', journal: true } as const;
   const files = db.collection('artifacts.files', { writeConcern });
@@ -21,7 +22,7 @@ export function createResultRecovery(
     const match = { _id: fileId, 'metadata.artifactId': artifactId };
     const deleted = await files.deleteOne(match, { timeoutMS: 5000 });
     if (!deleted.deletedCount && (await files.findOne({ _id: fileId }, { timeoutMS: 5000 })))
-      throw new SastIntakeError('conflict');
+      throw new ScannerIntakeError('conflict');
     await chunks.deleteMany({ files_id: fileId }, { timeoutMS: 5000 });
   }
 
@@ -74,7 +75,11 @@ export function createResultRecovery(
 
     async clean(scanId: string, artifactId: string, mayDiscardIncomplete?: () => Promise<boolean>) {
       let artifact = await repo.findById(scanId, artifactId);
-      if (!artifact || artifact.type !== 'scanner-report' || artifact.workerType !== 'sast')
+      if (
+        !artifact ||
+        artifact.type !== 'scanner-report' ||
+        !isProtectedScanner(artifact.workerType)
+      )
         return false;
       if (artifact.status === 'DELETED') return true;
 

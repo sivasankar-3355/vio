@@ -3,7 +3,7 @@ import {
   WORKER_EXECUTION_READ_ROUTE,
   WORKER_EXECUTION_READER_AUDIENCE,
   WORKER_PEER_REVIEW_ROUTE,
-  type SastWorkerAuthority,
+  type ScannerWorkerAuthority,
 } from '@vio/shared-types';
 import { readFile } from 'node:fs/promises';
 import express from 'express';
@@ -116,8 +116,8 @@ async function authorize(
   return policyResponse.parse(await boundedJson(response)).result.allow;
 }
 
-export function createSastScopeApp(
-  lookup: (executionId: string) => Promise<SastWorkerAuthority | null>,
+export function createScannerScopeApp(
+  lookup: (executionId: string) => Promise<ScannerWorkerAuthority | null>,
   review = reviewPeer,
   policy = authorize,
   reconcile?: (id: string) => Promise<{ executionId: string } | null>,

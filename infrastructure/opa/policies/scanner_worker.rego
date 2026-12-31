@@ -1,4 +1,4 @@
-package vio.sast_worker
+package vio.scanner_worker
 
 import data.vio.common
 import rego.v1
@@ -11,8 +11,7 @@ eligible(binding) if {
 	common.integer(binding.attempt)
 	binding.attempt >= 1
 	binding.attempt <= 9
-	binding.action == "sast"
-	binding.serviceAccount == "sast-worker"
+	binding.serviceAccount == {"sast": "sast-worker", "sca": "sca-worker"}[binding.action]
 	common.eligible_assignment("ACTIVE", binding.expiresAt)
 	common.snapshot(binding.snapshot)
 	common.uuid(binding.snapshot.artifactId)

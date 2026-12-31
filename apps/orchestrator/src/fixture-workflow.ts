@@ -1,3 +1,4 @@
+import { SCA_OUTCOMES } from '@vio/scanner-sdk';
 import { parseGitHubRepositoryUrl } from '@vio/repository-utils';
 import {
   SCAN_ACTION_IDS,
@@ -38,19 +39,25 @@ const result = snapshot.extend({
   scannedFiles: z.int().min(0).max(2000).optional(),
   omittedFiles: z.int().min(0).max(2000).optional(),
   findingCount: z.int().min(0).max(250).optional(),
+  scannerOutcome: z.enum(SCA_OUTCOMES).optional(),
   outcome: z.enum(['processed', 'partial', 'failed', 'unsupported', 'denied', 'unavailable']),
 });
 type Scope = z.infer<typeof scope>;
 type Terminal = 'COMPLETED' | 'PARTIALLY_COMPLETED' | 'FAILED';
 type Plan = ReturnType<ReturnType<typeof preparePlan>['finish']>;
 type Outcome = z.infer<typeof result>['outcome'];
+type Coverage = {
+  action: ScannerId;
+  outcome: Outcome;
+  scannerOutcome?: (typeof SCA_OUTCOMES)[number];
+};
 type Target = { repositoryUrl: string; snapshot?: z.infer<typeof snapshot> };
 type RunResult =
   | {
       status: 'FAILED' | 'RECONCILIATION_REQUIRED';
       reason: 'INITIALIZATION_FAILED' | 'CURRENT_STATE_UNAVAILABLE';
     }
-  | { status: Terminal; plan: Plan; coverage: readonly { action: ScannerId; outcome: Outcome }[] };
+  | { status: Terminal; plan: Plan; coverage: readonly Coverage[] };
 
 interface FixtureServices {
   readScope: (request: unknown, signal: AbortSignal) => Promise<unknown>;
@@ -206,7 +213,7 @@ export function createFixtureWorkflow(
       if (!(await call((signal) => services.transition(trusted.scanId, phase, 'RUNNING', signal))))
         return reconcile;
       phase = 'RUNNING';
-      const coverage: { action: ScannerId; outcome: Outcome }[] = [];
+      const coverage: Coverage[] = [];
       const ids = new Set([checkout.executionId]);
       for (const action of plan.effective) {
         const executionId = await request(action, {
@@ -225,7 +232,12 @@ export function createFixtureWorkflow(
           observed.commitSha !== checkout.commitSha
         )
           return reconcile;
-        coverage.push({ action, outcome: observed.outcome });
+        coverage.push({
+          action,
+          outcome: observed.outcome,
+          ...(action === 'sca' &&
+            observed.scannerOutcome && { scannerOutcome: observed.scannerOutcome }),
+        });
       }
       const completed = coverage.filter(({ outcome }) => outcome === 'processed').length;
       const required = plan.entries.filter(({ mode }) => mode !== 'not-applicable').length;

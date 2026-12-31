@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { scannerExecution as sastExecution, scannerPath as sastPath } from './source';
+
+export { scannerExecution, scannerPath } from './source';
+export { sastExecution, sastPath };
 
 export const SAST_RULESET = 'vio-sast-v1';
 export const SAST_VERSION = '1.189.0';
@@ -14,32 +18,6 @@ export const sastRules = Object.freeze({
 export const sastRuleId = z
   .enum(Object.keys(sastRules))
   .refine((key): key is keyof typeof sastRules => Object.hasOwn(sastRules, key));
-const id = z.uuidv4().refine((value) => value === value.toLowerCase());
-const hex = z
-  .string()
-  .length(40)
-  .refine((value) => !/[^0-9a-f]/.test(value));
-export const sastExecution = z.strictObject({
-  scanId: id,
-  executionId: id,
-  attempt: z.int().min(1).max(9),
-  artifactId: id,
-  commitSha: hex,
-});
-
-export const sastPath = z
-  .string()
-  .min(1)
-  .max(100)
-  .refine((value) => !/[^A-Za-z0-9._/-]/.test(value))
-  .refine((value) =>
-    value
-      .split('/')
-      .every(
-        (segment) =>
-          segment !== '' && segment !== '.' && segment !== '..' && segment.toLowerCase() !== '.git',
-      ),
-  );
 export function isSastSource(path: string, byteLength: number) {
   return (
     /\.(?:py|js|jsx|ts|tsx)$/.test(path) &&
@@ -78,3 +56,5 @@ export const sastReport = sastExecution
     return report.scannedFiles === 0 && report.findings.length === 0;
   });
 export type SastReport = z.infer<typeof sastReport>;
+
+export * from './sca';

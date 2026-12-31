@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   previousArtifactValidator,
+  previousScannerArtifactValidator,
   previousAuditEventValidator,
   previousExecutionAuthorizationValidator,
   previousScanValidator,
@@ -136,7 +137,9 @@ export async function provisionDatabase(db, apiAccount) {
         isDeepStrictEqual(options.validator, previousAuditEventValidator)) ||
       (name === 'execution_states' &&
         isDeepStrictEqual(options.validator, previousExecutionStateValidator)) ||
-      (name === 'artifacts' && isDeepStrictEqual(options.validator, previousArtifactValidator)) ||
+      (name === 'artifacts' &&
+        (isDeepStrictEqual(options.validator, previousArtifactValidator) ||
+          isDeepStrictEqual(options.validator, previousScannerArtifactValidator))) ||
       (name === 'scans' && isDeepStrictEqual(options.validator, previousScanValidator)) ||
       (name === 'execution_authorizations' &&
         isDeepStrictEqual(options.validator, previousExecutionAuthorizationValidator));

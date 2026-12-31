@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { ArtifactId, ExecutionId, ScanId } from '@vio/shared-types';
+import {
+  PROTECTED_SCANNERS,
+  type ProtectedScanner,
+  type ArtifactId,
+  type ExecutionId,
+  type ScanId,
+} from '@vio/shared-types';
 import { mongo, type Connection } from 'mongoose';
 import type { z } from 'zod';
 import { artifactChange, artifactDocument, artifactInput } from './artifact-schemas';
@@ -61,7 +67,7 @@ export function createArtifactRepository(connection: Pick<Connection, 'db'>) {
     scanId: ScanId,
     executionId: ExecutionId,
     artifactId: ArtifactId,
-    kind: 'checkout' | 'sast',
+    workerType: 'repository-checkout' | ProtectedScanner,
     stagedFileId?: string,
   ) {
     requireIds(scanId, executionId, artifactId);
@@ -71,8 +77,8 @@ export function createArtifactRepository(connection: Pick<Connection, 'db'>) {
         _id: artifactId,
         scanId,
         executionId,
-        type: kind === 'checkout' ? 'repository-snapshot' : 'scanner-report',
-        workerType: kind === 'checkout' ? 'repository-checkout' : 'sast',
+        type: workerType === 'repository-checkout' ? 'repository-snapshot' : 'scanner-report',
+        workerType,
         status: 'UPLOADING',
         stagedFileId,
         createdAt: now,
@@ -87,17 +93,18 @@ export function createArtifactRepository(connection: Pick<Connection, 'db'>) {
 
   return {
     reserveCheckoutSnapshot(scanId: ScanId, executionId: ExecutionId): Promise<boolean> {
-      return reserve(scanId, executionId, executionId, 'checkout');
+      return reserve(scanId, executionId, executionId, 'repository-checkout');
     },
 
-    reserveSastReport(
+    reserveScannerReport(
       scanId: ScanId,
       executionId: ExecutionId,
       artifactId: ArtifactId,
+      scanner: ProtectedScanner,
       stagedFileId: string,
     ): Promise<boolean> {
       if (!/^[0-9a-f]{24}$/.test(stagedFileId)) throw storageError();
-      return reserve(scanId, executionId, artifactId, 'sast', stagedFileId);
+      return reserve(scanId, executionId, artifactId, scanner, stagedFileId);
     },
 
     // This metadata-only API is for trusted callers after independently verifying the approved job.
@@ -128,23 +135,28 @@ export function createArtifactRepository(connection: Pick<Connection, 'db'>) {
       }
     },
 
-    async findSastReport(artifactId: ArtifactId): Promise<ArtifactRecord | null> {
+    async findScannerReport(artifactId: ArtifactId): Promise<ArtifactRecord | null> {
       requireIds(artifactId);
       const item = await artifacts.findOne(
-        { _id: artifactId, workerType: 'sast', type: 'scanner-report' },
+        { _id: artifactId, workerType: { $in: [...PROTECTED_SCANNERS] }, type: 'scanner-report' },
         { timeoutMS: 5000 },
       );
       return item && toArtifact(item);
     },
 
-    async recordSastSummary(scanId: ScanId, artifactId: ArtifactId, value: unknown) {
+    async recordScannerSummary(
+      scanId: ScanId,
+      artifactId: ArtifactId,
+      scanner: ProtectedScanner,
+      value: unknown,
+    ) {
       requireIds(scanId, artifactId);
       const summary = resultSummary.parse(value);
       const updated = await artifacts.findOneAndUpdate(
         {
           _id: artifactId,
           scanId,
-          workerType: 'sast',
+          workerType: scanner,
           type: 'scanner-report',
           status: 'AVAILABLE',
           expiresAt: { $gt: new Date() },
@@ -218,7 +230,7 @@ export function createArtifactRepository(connection: Pick<Connection, 'db'>) {
         patch.validated = change.validated;
         patch.validatedAt = now;
         if (change.receipt) {
-          filter.workerType = 'sast';
+          filter.workerType = change.workerType ?? 'sast';
           if (change.validated.type !== 'scanner-report') throw storageError();
           patch.receipt = resultReceipt.parse({ ...change.receipt, acceptedAt: now });
         }

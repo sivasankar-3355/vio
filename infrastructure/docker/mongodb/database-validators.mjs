@@ -626,3 +626,23 @@ validators.artifacts.$and.push(
   },
   { $or: [exists('summary', false), exists('receipt')] },
 );
+
+// Preserve the exact Module 11 validator for repeatable, administrator-only upgrades.
+export const previousScannerArtifactValidator = structuredClone(validators.artifacts);
+artifactFields.summary.properties.scannerOutcome = values(
+  'scanned',
+  'partial',
+  'unsupported',
+  'tool-error',
+  'deadline',
+  'size-limit',
+  'database-unavailable',
+  'database-stale',
+);
+for (const condition of validators.artifacts.$and) {
+  for (const alternative of condition.$or ?? []) {
+    if (alternative.type === 'scanner-report' && alternative.workerType === 'sast') {
+      alternative.workerType = { $in: ['sast', 'sca'] };
+    }
+  }
+}

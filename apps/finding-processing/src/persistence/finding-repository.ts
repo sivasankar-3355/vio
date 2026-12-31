@@ -95,11 +95,15 @@ export function createFindingRepository(connection: Pick<Connection, 'db'>) {
       }
     },
 
-    async upsertSastFinding(input: unknown) {
+    async upsertScannerFinding(input: unknown) {
       const finding = findingInput.parse(input);
       const [source, ...extra] = finding.evidence;
-      if (finding.category !== 'sast' || source?.kind !== 'artifact' || extra.length)
-        throw new PersistenceError('INVALID_FINDING', 'Invalid SAST evidence');
+      if (
+        (finding.category !== 'sast' && finding.category !== 'sca') ||
+        source?.kind !== 'artifact' ||
+        extra.length
+      )
+        throw new PersistenceError('INVALID_FINDING', 'Invalid scanner evidence');
       const now = new Date();
       const key = { scanId: finding.scanId, fingerprint: finding.fingerprint };
       try {
@@ -118,16 +122,19 @@ export function createFindingRepository(connection: Pick<Connection, 'db'>) {
         )
           throw storageError();
       }
-      // Only exact occurrences from the same immutable SAST rule and location share evidence.
+      // Only exact occurrences from the same immutable scanner rule and location share evidence.
       const record = await findings.findOne(key, { timeoutMS: 5000 });
       if (
         !record ||
-        record.category !== 'sast' ||
+        record.category !== finding.category ||
         !isDeepStrictEqual(record.location, finding.location) ||
         !isDeepStrictEqual(record.snapshot, finding.snapshot) ||
         record.provenance.ruleId !== finding.provenance.ruleId ||
         record.provenance.scannerVersion !== finding.provenance.scannerVersion ||
-        record.provenance.rulesetVersion !== finding.provenance.rulesetVersion
+        record.provenance.rulesetVersion !== finding.provenance.rulesetVersion ||
+        record.provenance.vulnerabilityDatabaseVersion !==
+          finding.provenance.vulnerabilityDatabaseVersion ||
+        !isDeepStrictEqual(record.classification, finding.classification)
       )
         throw storageError();
       if (record.evidence.some((entry) => isDeepStrictEqual(entry, source))) return;

@@ -50,9 +50,19 @@ See [ROADMAP.md](ROADMAP.md) for implementation order and [ARCHITECTURE.md](ARCH
 | 10 runtime acceptance | Connected synthetic run passed on Kind | Pod-bound issuance, protected snapshot read, journaled Audit, sanitized GridFS intake and reference-only Redis handoff. Live scanning remains disabled |
 | 11 implementation | Verified with isolated fixtures | Terminal attempt reconciliation, normalized findings, ordinal risk, durable coverage and bounded retention helpers |
 | 11 runtime acceptance | Connected SAST fixture passed on Kind | Scoped result consumer, journaled audit, three durable findings and restricted API readback. Live services and Orchestrator transport remain gated |
-| 12–17 | Pending | Remaining scanners through end-to-end security testing and threat model validation |
+| 12.1 implementation | Offline verification | Pinned OSV-Scanner npm lockfile matching, protected scanner contract and normalized dependency findings |
+| 12.1 runtime acceptance | Pending | SCA Job packaging and sizing, deployed workload identity and audit, and a connected SCA run |
+| 12.2–17 | Pending | Remaining scanners through end-to-end security review and threat model validation |
 
 Modules 1–3 and Modules 4.1–4.6.4 are complete. Module 4.6.5 meets its synthetic integration criteria. Live credential issuance is gated on authenticated audit delivery. Module 4.6.6 meets its synthetic receiver criteria. Deployed key trust, live initiation and authenticated audit delivery remain gated.
+
+## Module 12.1 SCA worker
+
+- The exact `sca` / `sca-worker` pairing reuses worker JWT issuance, independent OPA enforcement, scoped snapshot access, bounded GridFS result intake, reference-only queue payloads and terminal attempt reconciliation. The API adds a canonical OSV link for an allowlisted advisory identifier.
+- The worker stages supported npm lockfile v2/v3 coordinates, scans offline using pinned OSV-Scanner 2.8.1 and records explicit incomplete outcomes. The database SHA-256 and trusted upstream timestamp pin a release. The collector independently validates the approved metadata and reported package placements against the authoritative repository snapshot.
+- Offline manual verification of Vio's existing lockfile checked 759 package coordinates. The scanner exited 1 and the parser accepted 18 advisory groups. The pinned Linux ARM64 image reproduced the counts in a network-disabled, read-only container with 1 CPU and a 768 MiB limit. A missing offline database returned exit 127. The provisioning compatibility check matched the exact earlier artifact validator and left live MongoDB untouched.
+- Uncached workspace formatting, all 12 lint, type-check and build targets, strict OPA compilation and Kind manifest rendering passed. Local OPA allowed SCA snapshot credential issuance and result submission, and denied the wrong ServiceAccount, wrong audience and expired attempt. The npm audit gate reported 17 existing dependency findings, including four high. No npm versions changed.
+- Live dispatch, issuance and protected endpoints stayed gated. The versioned advisory dataset and worker still require deployable Job packaging and connected Kind acceptance. No automated tests, test fixtures or runners were added. See the [SCA worker contract](workers/sca/README.md).
 
 ## Automated test removal
 
