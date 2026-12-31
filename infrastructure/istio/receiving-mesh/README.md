@@ -49,14 +49,7 @@ uses staged public keys in tests. A deployed JWKS trust source and rotation
 mechanism remain open. The Orchestrator initiation route remains unmounted
 while its current-handoff resolver and authenticated audit delivery are pending.
 
-## Reproduce and roll back
-
-Run `bash infrastructure/istio/receiving-mesh/verify-kind.sh` from the repo on
-the existing `kind-security-lab`. The script performs server-side dry runs,
-applies the receiving and OPA mesh overlays, and checks sidecar-free workloads
-with restricted security settings. It uses projected tokens, live TokenReview,
-live OPA and synthetic assignment data. The script removes its disposable Pods.
-The private Services have no application endpoints after cleanup.
+## Rollback
 
 To roll back, turn off both Pod-IP listener settings, roll out the affected
 workloads and confirm the listeners are closed. Remove the receiving overlay

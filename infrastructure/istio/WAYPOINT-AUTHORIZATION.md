@@ -81,62 +81,6 @@ are a separate trusted infrastructure path and require no application allow
 rule. [Istio Layer 4 policy](https://istio.io/latest/docs/ambient/usage/l4-policy/) ·
 [Waypoint Layer 7 policy](https://istio.io/latest/docs/ambient/usage/l7-features/)
 
-## Reproduce the fixture
-
-Only use the existing Kind context after verifying mesh readiness and
-ensuring the fixture namespace and temporary policy names are unused.
-The only new cluster-wide prerequisite was the official Gateway API
-v1.6.1 Standard release. There were no pre-existing Gateway API CRDs.
-Istio accepted the `istio-waypoint` GatewayClass with controller
-`istio.io/mesh-controller`. Shared resources must be checked for version
-and compatibility before any future upgrade. [Istio supported Gateway API versions](https://istio.io/latest/docs/releases/supported-releases/) ·
-[Gateway API release](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.6.1)
-
-```sh
-kube() { kubectl --context kind-security-lab "$@"; }
-kube get crd -o name
-# Only if the prerequisite is absent and the intended context is verified.
-curl -fsSL https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/standard-install.yaml -o gateway-api-v1.6.1.yaml
-printf '%s  %s\n' 24d931f22abd8e40c973264319ead7cfa09d0fb7716b7ab1ee2ff174cb063a73 gateway-api-v1.6.1.yaml | shasum -a 256 -c
-kube apply --server-side --dry-run=server -f gateway-api-v1.6.1.yaml
-kube apply --server-side -f gateway-api-v1.6.1.yaml
-kube get gatewayclass istio-waypoint
-
-fixture=infrastructure/istio/tests
-phase=$fixture/waypoint
-kube create -f "$fixture/workloads.yaml" -f "$fixture/mtls-clients.yaml"
-kube create -f "$fixture/network.yaml" -f "$fixture/hbone.yaml" -f "$fixture/mtls-network.yaml"
-kube apply -f "$fixture/mtls-strict.yaml"
-kube -n vio-ambient-test wait --for=condition=Ready pod --all --timeout=90s
-kube label ns vio-ambient-test istio.io/dataplane-mode=ambient
-istioctl ztunnel-config workloads --context kind-security-lab
-istioctl ztunnel-config certificates --context kind-security-lab
-# Wait for HBONE enrollment and the effective STRICT policy.
-bash "$phase/check.sh" setup-endpoints
-bash "$phase/check.sh" baseline
-kube apply -f "$phase/default-deny.yaml"
-# Inspect policy propagation before each next request group.
-istioctl ztunnel-config policies --context kind-security-lab
-bash "$phase/check.sh" default-deny
-kube apply -f "$phase/allow-client.yaml"
-bash "$phase/check.sh" l4
-bash "$fixture/check-connectivity.sh"
-
-kube apply -f "$phase/network.yaml" -f "$phase/gateway.yaml"
-kube -n vio-ambient-test wait --for=condition=Programmed gateway/test-waypoint --timeout=90s
-kube -n vio-ambient-test rollout status deploy/test-waypoint --timeout=90s
-kube apply -f "$phase/http-policy.yaml" -f "$phase/waypoint-only.yaml"
-kube -n vio-ambient-test delete authorizationpolicy allow-client
-kube apply -f "$phase/addresses.yaml"
-istioctl ztunnel-config services --context kind-security-lab
-bash "$phase/check.sh" waypoint
-kube -n istio-system logs ds/ztunnel --since=5m | grep vio-ambient-test
-```
-
-The temporary CRD prerequisite is retained for the approved later waypoint
-work. Only the test namespace and one test-specific Istiod ingress
-NetworkPolicy are removed after verification.
-
 ## Results and limits
 
 Both enrolled ServiceAccounts reached the strict destination before

@@ -66,61 +66,9 @@ identity to the app. Projected application tokens, TokenReview, workload
 issuer, assignment checks, JWT verification and centralized OPA retain
 their separate roles. [PeerAuthentication reference](https://istio.io/latest/docs/reference/config/security/peer_authentication/)
 
-## Reproduce the isolated test
+## Historical isolated verification
 
-Use the pinned, checksum-verified `istioctl` from the [installation guide](README.md).
-Confirm the context, inspect existing mesh policies and stop if the test
-namespace is occupied or mesh health is degraded. The fixture reuses the
-restricted BusyBox server and Calico isolation checks from 4.6.1. The
-additional clients use the same pinned ARM64-compatible image and hardened
-settings. Only the test server TCP 8080, enrolled peers' HBONE TCP 15008,
-and fixture DNS are allowed by the added policies. No app credentials are used.
-
-```sh
-kube() { kubectl --context kind-security-lab "$@"; }
-kube get ns vio-ambient-test --ignore-not-found
-kube get peerauthentication,authorizationpolicy -A
-kube -n istio-system get pods,deploy,ds
-kube get tigerastatus
-
-# Proceed only if the fixture namespace is absent.
-kube create -f infrastructure/istio/tests/workloads.yaml
-kube create -f infrastructure/istio/tests/mtls-clients.yaml \
-  -f infrastructure/istio/tests/network.yaml -f infrastructure/istio/tests/hbone.yaml \
-  -f infrastructure/istio/tests/mtls-network.yaml
-kube apply -f infrastructure/istio/tests/mtls-permissive.yaml
-kube -n vio-ambient-test wait --for=condition=Ready pod --all --timeout=90s
-kube label namespace vio-ambient-test istio.io/dataplane-mode=ambient
-istioctl ztunnel-config workloads --context kind-security-lab
-istioctl ztunnel-config certificates --context kind-security-lab
-# Wait for expected HBONE workloads, plaintext TCP and Available leaves.
-bash infrastructure/istio/tests/check-mtls.sh permissive
-
-kube apply -f infrastructure/istio/tests/mtls-strict.yaml
-istioctl ztunnel-config policies --context kind-security-lab
-istioctl ztunnel-config workloads --context kind-security-lab -o json |
-  jq '.[] | select(.name=="destination" and .namespace=="vio-ambient-test") |
-    {name,serviceAccount,protocol,authorizationPolicies}'
-# Wait for the destination to reference istio_converted_static_strict.
-bash infrastructure/istio/tests/check-mtls.sh strict
-kube -n istio-system logs ds/ztunnel --since=3m | grep vio-ambient-test
-```
-
-| Live HTTP probe                                                                | PERMISSIVE | STRICT              |
-| ------------------------------------------------------------------------------ | ---------- | ------------------- |
-| Enrolled client and same-account replica via Service DNS, ClusterIP and Pod IP | Passed     | Passed              |
-| Enrolled client with different ServiceAccount via all three addresses          | Passed     | Passed              |
-| Non-mesh client via all three addresses                                        | Passed     | Rejected by ztunnel |
-| Calico-denied client via ClusterIP and Pod IP                                  | Timed out  | Timed out           |
-| Test client to isolated OPA via ClusterIP and Pod IP                           | Timed out  | Timed out           |
-
-Calico rules were held constant between phases. ztunnel access logs showed
-completed inbound and outbound HBONE flows on TCP 15008 with both SPIFFE
-identities, and identified `istio_converted_static_strict` as the reason for
-all three plaintext denials on TCP 8080. This is live proxy evidence of
-encrypted transport and enforcement. No wire capture or privileged
-diagnostic access was used. All six Pods had one container, no sidecars and
-no projected token volumes. The topology allowed same-node testing only.
+See [project progress](../../PROGRESS.md) for the fixture results.
 
 ## Resource and cleanup observations
 
@@ -144,23 +92,6 @@ OPA in `vio-platform`. This does not establish that future clients or probes
 will be compatible. Keep both namespaces unenrolled while reviewing each
 caller, transport dependency, and required policy. Workers and data need
 their own review. Application and OPA credential-bearing routes stay inactive.
-
-To remove the fixture, restore PERMISSIVE and confirm that plaintext works
-with the same network rules. Unenroll while Istio CNI and ztunnel are
-running. Check that the ztunnel workload list and Pod redirection annotations
-are clear before removing the test HBONE policies and checking baseline again.
-
-```sh
-kube apply -f infrastructure/istio/tests/mtls-permissive.yaml
-bash infrastructure/istio/tests/check-mtls.sh permissive
-kube label namespace vio-ambient-test istio.io/dataplane-mode-
-istioctl ztunnel-config workloads --context kind-security-lab
-kube -n vio-ambient-test get pods -o json |
-  jq -e 'all(.items[]; (.metadata.annotations["ambient.istio.io/redirection"] // "") != "enabled")'
-kube delete -f infrastructure/istio/tests/hbone.yaml
-bash infrastructure/istio/tests/check-mtls.sh permissive
-kube delete namespace vio-ambient-test
-```
 
 A later Vio rollout should reverse only that rollout's STRICT policy and
 enrollment, subject to the approved protection requirements for active

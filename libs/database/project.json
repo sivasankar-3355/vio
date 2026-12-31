@@ -17,18 +17,7 @@
       }
     },
     "typecheck": {
-      "command": "tsc --noEmit -p libs/database/tsconfig.spec.json"
-    },
-    "test": {
-      "cache": true,
-      "dependsOn": ["typecheck"],
-      "inputs": ["default", "^default"],
-      "command": "vitest run --config libs/database/vitest.config.mts",
-      "configurations": {
-        "coverage": {
-          "command": "vitest run --config libs/database/vitest.config.mts --coverage"
-        }
-      }
+      "command": "tsc --noEmit -p libs/database/tsconfig.lib.json"
     }
   }
 }

@@ -14,7 +14,6 @@ node apps/workload-identity-issuer/scripts/generate-key.mjs tmp/vio-issuer-keys
 JWT_SIGNING_KEY_FILE=tmp/vio-issuer-keys/signing.pem npx nx serve workload-identity-issuer
 curl --fail http://127.0.0.1:3001/health/ready
 curl --fail http://127.0.0.1:3001/.well-known/jwks.json
-npx nx test workload-identity-issuer
 ```
 
 The server validates environment values at startup. `HOST` is fixed to `127.0.0.1`, `PORT` defaults to 3001, and `JWT_ALGORITHM` accepts only `RS256`. `JWT_TTL_SECONDS` defaults to 60 and accepts integers from 1 through 300. Exactly one private key file is required in all environments. The issuer derives its public key from the private key and accepts up to four additional comma-separated SPKI public key files through `JWT_VERIFICATION_KEY_FILES`. Each RSA key must be at least 2048 bits. Missing, invalid, weak, duplicate or overexposed keys fail startup with a safe diagnostic. Configuration and key contents are omitted from diagnostics. There is no automatic key generation or reload on service startup. [Supported jose releases](https://github.com/panva/jose#supported-versions)

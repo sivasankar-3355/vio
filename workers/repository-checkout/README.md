@@ -21,11 +21,6 @@ Trusted Git fixture → pinned commit + tar.gz + SHA-256
 
 The digest checks archive bytes. Commit provenance depends on trusted checkout and the verification of its execution. Repository source can contain committed secrets and remains restricted.
 
-## Verification
+## Retention and recovery
 
-```sh
-npm run test:findings
-npm run test:findings:integration -- infrastructure/docker/mongodb/snapshot.integration.ts
-```
-
-The MongoDB suite provisions its own database, validators, bucket indexes, and separate restricted identities for Finding Processing and the Gateway. Failed or interrupted fixture uploads remove their GridFS files and chunks before metadata becomes `DELETED`. The fixture uses a 30-minute artifact access cutoff independent of execution expiry. Crash recovery, lost database acknowledgements, and retention cleanup require reconciliation before live traffic. See the [runtime security acceptance plan](../../docs/runtime-security-release-plan.md) for activation gates. [MongoDB Node.js GridFS guide](https://www.mongodb.com/docs/drivers/node/current/crud/gridfs/) · [Git clone documentation](https://git-scm.com/docs/git-clone).
+Failed or interrupted fixture uploads remove their GridFS files and chunks before metadata becomes `DELETED`. The fixture uses a 30-minute artifact access cutoff independent of execution expiry. Crash recovery, lost database acknowledgements, and retention cleanup require reconciliation before live traffic. See the [runtime security acceptance plan](../../docs/runtime-security-release-plan.md) for activation gates. [MongoDB Node.js GridFS guide](https://www.mongodb.com/docs/drivers/node/current/crud/gridfs/) · [Git clone documentation](https://git-scm.com/docs/git-clone).

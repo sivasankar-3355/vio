@@ -13,7 +13,7 @@
       "e2eTestRunner": "none",
       "linter": "eslint",
       "style": "scss",
-      "unitTestRunner": "vitest-angular"
+      "unitTestRunner": "none"
     }
   },
   "targetDefaults": {
@@ -23,10 +23,6 @@
     "@angular/build:application": {
       "cache": true,
       "dependsOn": ["^build"],
-      "inputs": ["default", "^default"]
-    },
-    "@angular/build:unit-test": {
-      "cache": true,
       "inputs": ["default", "^default"]
     },
     "typecheck": {

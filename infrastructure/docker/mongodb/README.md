@@ -39,15 +39,7 @@ node infrastructure/docker/mongodb/provision-database.mjs
 
 Pause Vio writers before provisioning. The command verifies or creates all eight application collections, installs strict validators and indexes, and provisions the collection-scoped roles. It preserves the existing volume, reports incompatible records or conflicting definitions, and grants only the scan role to the dedicated API identity. It can also create a missing API identity with the configured dedicated password. See the [database security inventory](../../../docs/database-security.md) for exact grants, indexes and migration steps.
 
-The same command upgrades the known pre-4.3 scan validator after checking that existing documents satisfy the new schema. It preserves existing scan records and privileges. Existing records require no backfill. The opt-in `npm run test:database:integration` suite exercises the upgrade and assignment races in its own disposable database.
-
-Run the opt-in scan integration tests after provisioning:
-
-```sh
-npx vitest run --config apps/api/vitest.integration.config.mts
-```
-
-The suite uses the real restricted local API account for operations and the local administrator for index and role inspection and cleanup of its own UUID fixtures. It verifies persistence from a second connection, duplicate ID rejection, lifecycle retries, concurrent conflicts, and denied operations. It does not restart MongoDB. The ordinary Nx test suite remains offline with respect to MongoDB.
+The same command upgrades the known pre-4.3 scan validator after checking that existing documents satisfy the new schema. It preserves existing scan records and privileges. Existing records require no backfill.
 
 ## Commands
 
@@ -63,8 +55,6 @@ docker compose stop
 ```
 
 `stop` preserves both the container and volume. Plain `docker compose down` removes the container and project network and retains the named volume. Commands using `down --volumes` or `docker volume rm` are destructive. Use `config --quiet` to validate without printing interpolated credentials.
-
-From the repository root, run `node infrastructure/docker/mongodb/verify-local.mjs` for a live check. It connects to the loopback deployment, tests authentication and authorization, writes and reads a temporary record under a uniquely named database, restarts and recreates only the Compose MongoDB container, then verifies the same named volume and removes its temporary collection and user. Run it when a brief interruption to the Vio database is acceptable. The temporary identity has `readWrite` only in its disposable database. Regular workspace tests mock MongoDB.
 
 Start the API from the root with `npx nx serve api`, then check `curl -i http://127.0.0.1:3000/health/live` and `curl -i http://127.0.0.1:3000/health/ready`.
 
@@ -83,17 +73,3 @@ Provisioning prepares `artifacts` metadata. The configured future GridFS bucket 
 ### Audit and memory metadata provisioning
 
 Provisioning prepares append-only `audit_events` and scan-scoped `memory_metadata`. Privileged inspection and retention use separate permissions.
-
-## Opt-in database tests
-
-Run from the root after provisioning. Ordinary workspace tests stay offline.
-
-```sh
-npm run test:database:integration
-npx vitest run --config apps/api/vitest.integration.config.mts
-npm run test:executions:integration
-npm run test:findings:integration
-npm run test:metadata:integration
-```
-
-The database security suite creates a uniquely named disposable database, applies the same definitions, uses separate restricted accounts for database operations, and removes only its own resources. Existing suites use isolated fixtures, temporary accounts where applicable, and exact cleanup in `vio`. They do not restart MongoDB or exercise actual GridFS or Qdrant storage.

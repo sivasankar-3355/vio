@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "apps/audit-service/src/**/*.ts",
+    "apps/finding-processing/src/**/*.ts",
+    "apps/memory-service/src/**/*.ts",
+    "apps/orchestrator/src/**/*.ts",
+    "apps/repository-intelligence/src/**/*.ts",
+    "apps/tool-gateway/src/**/*.ts",
+    "apps/worker-dispatcher/src/**/*.ts",
+    "workers/**/*.ts"
+  ]
+}

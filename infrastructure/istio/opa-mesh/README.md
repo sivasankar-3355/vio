@@ -98,13 +98,11 @@ kube -n vio-platform wait --for=condition=Programmed gateway/opa-waypoint --time
 kube -n vio-platform rollout status deploy/opa-waypoint --timeout=90s
 kube apply -k infrastructure/istio/opa-mesh
 kube -n vio-platform rollout status deploy/vio-opa --timeout=90s
-bash infrastructure/opa/tests/verify-mesh.sh
 ```
 
-The probe script temporarily uses the named Vio ServiceAccounts with
-automatic token mounts disabled and synthetic policy inputs. It removes its
-labelled Pods, Services and NetworkPolicies. Use it only in the intended
-local Kind context. Checks cover allows and denials on the real routes,
+The historical verification temporarily used the named Vio ServiceAccounts with
+automatic token mounts disabled and synthetic policy inputs. It removed its
+labelled Pods, Services and NetworkPolicies. Checks covered allows and denials on the real routes,
 wrong ServiceAccount with a network-allowed label and untrusted identity
 header, wrong method and authority, management and diagnostic routes,
 unenrolled caller, Calico isolation, direct Pod IP, alternate ClusterIP
@@ -112,9 +110,7 @@ and alternate port, and headless DNS. A temporary Calico rule restricted to one 
 allowed its HBONE leg to the backend. The backend ztunnel still denied that
 request and logged the waypoint-only rule. The rule was removed with the
 fixtures. Native Rego tests passed 113/113, with 100% reported line coverage.
-The isolated loopback TLS regression passed independently. See [native tests](../../opa/tests)
-and [issuer tests](../../../apps/workload-identity-issuer/test/opa-decision.spec.ts)
-for policy shape and fail-closed response cases. Same-node testing is the
+The isolated loopback TLS regression passed independently. See [project progress](../../../PROGRESS.md) for policy shape and fail-closed response evidence. Same-node testing is the
 limit of this one-node cluster. Both deployments were ready without restart.
 A kubelet sample during the probes showed about 3m CPU and 111 MiB working
 set for the waypoint and 1.2m CPU and 16 MiB for OPA. This sample is not a

@@ -86,14 +86,7 @@ export default [
     files: ['{apps,libs,workers}/**/*.{ts,tsx,cts,mts}'],
     languageOptions: {
       parserOptions: {
-        project: [
-          'apps/*/tsconfig.spec.json',
-          'apps/*/tsconfig.app.json',
-          'libs/*/tsconfig.spec.json',
-          'libs/*/tsconfig.lib.json',
-          'workers/*/tsconfig.spec.json',
-          'workers/*/tsconfig.app.json',
-        ],
+        project: ['apps/*/tsconfig.app.json', 'libs/*/tsconfig.lib.json', 'tsconfig.services.json'],
         tsconfigRootDir: workspaceRoot,
       },
     },

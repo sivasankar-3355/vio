@@ -55,13 +55,13 @@ Apply the documented type and scope tags when a future application or worker is 
 
 [Internal scan API contracts](internal-api-contracts.md) documents proposed workload interfaces and their prerequisites under Architecture v1.0.
 
-[API Gateway security regression testing](api-security-testing.md) records the endpoint inventory, verification commands and OWASP API Security Top 10 2023 coverage.
+[API Gateway security regression testing](api-security-testing.md) records the endpoint inventory and historical OWASP API Security Top 10 2023 coverage.
 
 The [Kubernetes workload identity bootstrap](workload-identity-bootstrap.md) records the ServiceAccount inventory, TokenReview trust boundary and live Kind checks.
 
 The [issuer foundation](../apps/workload-identity-issuer/README.md) describes the operation credential, signing keys, JWKS and activation requirements.
 
-The [workload security verification report](workload-security-testing.md) records the Module 4.7 regression commands, measured results and remaining runtime gates.
+The [workload security verification report](workload-security-testing.md) records the measured Module 4.7 results and remaining runtime gates.
 
 The [runtime security acceptance plan](runtime-security-release-plan.md) lists the evidence needed before live checkout and dispatch can be enabled.
 

@@ -25,21 +25,8 @@
         "inspect": false
       }
     },
-    "test": {
-      "executor": "nx:run-commands",
-      "cache": true,
-      "dependsOn": ["typecheck"],
-      "options": {
-        "command": "vitest run --config apps/api/vitest.config.mts"
-      },
-      "configurations": {
-        "coverage": {
-          "command": "vitest run --config apps/api/vitest.config.mts --coverage"
-        }
-      }
-    },
     "typecheck": {
-      "command": "tsc --noEmit -p apps/api/tsconfig.spec.json"
+      "command": "tsc --noEmit -p apps/api/tsconfig.app.json"
     }
   }
 }

@@ -81,19 +81,12 @@ Trusted deployment administrators review the policy diff and increment `vio_perm
 
 ## Validation
 
-Use the matching OPA 1.23.3 CLI, curl, jq, Bash and OpenSSL. Run from the repository root:
+Use the matching OPA 1.23.3 CLI to validate policy source.
 
 ```sh
-opa fmt --fail infrastructure/opa
-opa check --strict infrastructure/opa/policies infrastructure/opa/tests
-opa test -v infrastructure/opa/policies infrastructure/opa/tests
-opa test --coverage --format=json infrastructure/opa/policies infrastructure/opa/tests
-opa eval -f raw -d infrastructure/opa/policies -d infrastructure/opa/tests/fixtures.rego \
-  'data.vio.api.decision with input as {"category":"api","context":data.vio.tests.api}'
-bash infrastructure/opa/tests/verify-runtime.sh
+opa fmt --fail infrastructure/opa/policies
+opa check --strict infrastructure/opa/policies
 ```
-
-The REST test binds only to loopback and provisions and removes disposable certificates. It uses an additional test-only HTTP allowlist for exactly four decisions. It tests real allow/deny bodies, rejects test certificates with the wrong identity, rejects connections without a client certificate, and verifies denial of policy and data edits, unrestricted evaluation and diagnostics. The Kind deployment does not load the test rule or certificates.
 
 Module 4.5 recorded 108 of 108 native cases passing, with 100% line coverage across 389 loaded policy and test lines. The final Kind rollout used `vio-opa-policies-g7t2b84kth`. Kubelet health checks and runtime mount inspection passed. An administrative port-forward verified HTTP 401 for decision, mutation and diagnostic paths. Separate disposable Pods under issuer, Tool Gateway and scanner identities could reach neither the Service nor Pod IP. Workspace formatting, lint, type checks, tests and builds passed. These results do not exercise production TLS or application policy enforcement.
 

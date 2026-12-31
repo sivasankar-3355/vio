@@ -65,22 +65,7 @@ The version-pinned image tags resolved to the following official Docker Hub mani
 
 ## Controlled verification
 
-Use the isolated `vio-ambient-test` fixture only when that namespace name is unused. The fixture uses a pinned ARM64 BusyBox image, three dedicated ServiceAccounts, restricted Pod Security, one container per Pod, and no Kubernetes API credentials. Two clients share egress to the destination and DNS. Only the allowed client has destination ingress. Test clients also have specific egress to OPA TCP 8181 so the negative probe exercises OPA's existing ingress policy.
-
-```sh
-kubectl --context kind-security-lab apply -f infrastructure/istio/tests/workloads.yaml
-kubectl --context kind-security-lab apply -f infrastructure/istio/tests/network.yaml
-kubectl --context kind-security-lab -n vio-ambient-test wait --for=condition=Ready pod --all --timeout=120s
-bash infrastructure/istio/tests/check-connectivity.sh
-kubectl --context kind-security-lab apply -f infrastructure/istio/tests/hbone.yaml
-kubectl --context kind-security-lab label namespace vio-ambient-test istio.io/dataplane-mode=ambient
-istioctl ztunnel-config workloads --context kind-security-lab
-bash infrastructure/istio/tests/check-connectivity.sh
-istioctl ztunnel-config certificates --context kind-security-lab
-kubectl --context kind-security-lab -n istio-system logs ds/ztunnel --since=2m
-```
-
-Wait for all three fixture Pods to show HBONE before the second connectivity check. The test-only TCP 15008 policy permits both test clients' egress and the allowed client's ingress to the destination. TCP 8080 remains scoped to the test application. Use the workload table and ztunnel access log to confirm successful HBONE connection completion and the expected SPIFFE identities, plus the certificate summary for identity availability. Inspect Pod container lists and projected volumes for sidecar and token absence. The live test covered both enrollment of running Pods and a replacement Pod created through the chained CNI. No cross-node check is possible on the current single node. Permissive mesh defaults in this module are insufficient to establish strict mTLS enforcement.
+The isolated connectivity fixture produced the following historical results.
 
 | Live check | Baseline | Ambient | After unenrollment |
 | --- | --- | --- | --- |
@@ -112,16 +97,6 @@ istioctl analyze --context kind-security-lab --all-namespaces --output-threshold
 ```
 
 ## Cleanup and rollback
-
-For the fixture, remove the ambient namespace label while CNI and ztunnel still run. Wait for the fixture to leave ztunnel's workload view and verify its redirection annotations are clear. Remove the two test HBONE policies and repeat the baseline connectivity check before deleting the disposable namespace. Keep the fixture manifests for reuse.
-
-```sh
-kubectl --context kind-security-lab label namespace vio-ambient-test istio.io/dataplane-mode-
-istioctl ztunnel-config workloads --context kind-security-lab
-kubectl --context kind-security-lab delete -f infrastructure/istio/tests/hbone.yaml
-bash infrastructure/istio/tests/check-connectivity.sh
-kubectl --context kind-security-lab delete namespace vio-ambient-test
-```
 
 For a full mesh rollback, first inventory all namespace and Pod enrollment labels and any waypoint bindings. Remove enrollment from affected workloads and verify redirection cleanup and direct connectivity before removing the mesh. Run the versioned uninstall dry run and inspect every object in its removal plan. This plan removes Istio Deployments, DaemonSets, Service and install-owned RBAC and webhooks while leaving CRDs in place. Run the same command without `--dry-run` only after confirming that scope. Then confirm Calico is healthy, the conflist is back to the pre-install plugin chain, and ordinary connectivity and isolation work. If cleanup leaves stale CNI config, inspect the node agent logs and plan a targeted recovery before altering Calico. Leave Istio and shared Gateway API CRDs, other namespaces, storage and application data intact. [Istio Ambient uninstall guidance](https://istio.io/latest/docs/ambient/install/istioctl/)
 

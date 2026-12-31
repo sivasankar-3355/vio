@@ -41,21 +41,8 @@ Kind Kubernetes v1.37.0 accepted the identity resources. The probe verified RBAC
 
 ## Local verification
 
-Use the existing `kind-security-lab` context with the digest-pinned Node image from `verify-bootstrap.mjs` cached on its node. The fixture uses `imagePullPolicy: Never`. The overlay contains only Vio identity resources. On a cluster without the Vio namespaces, create them before server dry runs of namespaced resources.
+Inspect the local overlay with the intended Kind context.
 
 ```sh
-kubectl --context kind-security-lab apply -f infrastructure/kubernetes/base/namespaces.yaml
 kubectl --context kind-security-lab apply --dry-run=server -k infrastructure/kubernetes/overlays/kind
-kubectl --context kind-security-lab apply -k infrastructure/kubernetes/overlays/kind
-NX_DAEMON=false NX_ISOLATE_PLUGINS=false npm exec nx -- build workload-identity-issuer
-kind load docker-image node:22.20.0-alpine3.21 --name security-lab
-node infrastructure/kubernetes/overlays/kind/verify-bootstrap.mjs
 ```
-
-If Kind cannot import the local multi-platform image because another platform's content is missing, load a single-platform archive. For the existing Apple Silicon node, use `docker image save --platform linux/arm64 -o /tmp/vio-bootstrap-node-arm64.tar node:22.20.0-alpine3.21` followed by `kind load image-archive /tmp/vio-bootstrap-node-arm64.tar --name security-lab`. Remove the temporary archive once loaded.
-
-The probe refuses a different current context. It checks effective permissions across Vio namespaces, including the OPA waypoint account when present, then uses four restricted, uniquely named, disposable Pods. Reviewer probes call the live Kubernetes API using actual mounted credentials. The runner confines tokens to projected files and process memory and reports outcomes and selected non-secret projection metadata. It removes only the Pods it successfully creates. See the [Module 4.7 regression report](workload-security-testing.md) for the expanded results.
-
-Existing legacy lab policies and workloads are outside these Vio namespaces. That lab's sandbox admission policy does not validate Vio worker templates. Vio worker admission, default-deny network policies, production API egress and audit handling need verification before workloads are deployed. Bootstrap identity alone grants no access to scans, artifacts, worker Jobs or other Vio data.
-
-The [Kind Ambient mesh](../infrastructure/istio/README.md) adds a transport identity boundary. SPIFFE identity and HBONE terminate at mesh proxies. Istiod uses its own infrastructure TokenReview permissions for mesh authentication. Application TokenReview, audience and assignment verification remain independent. STRICT mTLS now protects the enrolled Kind namespaces. Disposable Kind workloads verified private assignment bootstrap, Gateway sender review and current scope retrieval. [Receiver trust boundaries](../infrastructure/istio/receiving-mesh/README.md)

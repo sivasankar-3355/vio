@@ -31,7 +31,6 @@ npm ci
 npx nx serve dashboard
 npx nx build dashboard
 npx nx lint dashboard
-npx nx test dashboard
 npx tsc --noEmit -p apps/dashboard/tsconfig.app.json
 ```
 

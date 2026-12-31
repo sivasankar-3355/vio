@@ -12,15 +12,9 @@ The Gateway has a separate HTTP listener at the IPv4 Pod address on port 3002. T
 
 The Gateway validates the application bearer and Pod-bound issuer identity, requires explicit OPA allow and verifies the active assignment against the authoritative scan record. The issuer matches the returned scan and workload to the request, requires an independent OPA issuance allow and signs for one scan, action, audience and target. It releases the credential only after its audit adapter acknowledges persistence. The current production application supplies no authenticated audit adapter and exposes no issuance route. The tests use an explicitly local audit callback.
 
-## Local verification and deployment prerequisites
+## Deployment prerequisites
 
-Run from the repository root with the existing local Kind and [secure OPA overlay](../opa-mesh/README.md) active.
-
-```sh
-bash infrastructure/istio/assignment-mesh/verify-kind.sh
-```
-
-The runner applies the four assignment overlay objects and starts five disposable restricted Pods. It uses real TokenReview and OPA, an in-memory synthetic assignment repository, an ephemeral issuer-only RSA key, and a local audit sink. The known synthetic proof represents no persisted scan. The issuer verifies the JWT with its public JWKS and prints only outcomes. The runner also adds temporary, fixture-scoped Calico and Istio rules to exercise overlapping ALLOW behavior. It requires ztunnel logs naming the private port's DENY rule. Cleanup removes the probe Pods and the temporary rules. The overlay stays installed. Its Service has no endpoints after the fixture Gateway is removed. The regular MongoDB integration suites verify durable assignment races and revocation separately.
+The earlier Kind verification ran with restricted, disposable workloads. See [project progress](../../../PROGRESS.md) for the recorded results.
 
 If upgrading an earlier 4.6.5 rollout, apply this overlay first, then remove its superseded label-only Kubernetes NetworkPolicy with `kubectl --context kind-security-lab -n vio-app delete networkpolicy.networking.k8s.io vio-api-assignment-issuer --ignore-not-found`. The replacement uses Calico's `projectcalico.org/v3` API. Neither policy grants access to the public listener.
 

@@ -21,19 +21,7 @@ Express reports the `simple` query parser. The public scan and finding handlers 
 
 ## Execution and observed results
 
-Use the existing Nx and Vitest suites from the repository root. The ordinary API tests use mocks and ephemeral loopback HTTP listeners. The opt-in database suites use restricted runtime identities, disposable databases or test-owned records. Keep MongoDB bound to localhost and use the existing [local database setup](database-security.md#provisioning-and-maintenance).
-
-```sh
-npx nx test api --skip-nx-cache
-npx vitest run --config apps/api/vitest.integration.config.mts
-npm run test:database:integration
-npm run test:executions:integration
-npm run test:findings:integration
-npm run test:metadata:integration
-npm run verify
-npm run audit
-npm audit --omit=dev --audit-level=high
-```
+The following results describe the suites available at commit `f539846`. Those suites and runners have since been removed. Current workspace checks are listed in the [workspace README](../README.md).
 
 | Suite | Observed result |
 | --- | --- |

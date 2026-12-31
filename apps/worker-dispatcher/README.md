@@ -31,10 +31,9 @@ These persistence sources have standalone TypeScript, ESLint and Vitest checks. 
 
 The eight templates use the existing dedicated worker accounts, with a single pinned BusyBox no-op fixture image. Each specifies a fixed entrypoint, non-root UID/GID 10001, read-only root filesystem, RuntimeDefault seccomp, dropped capabilities, no privilege escalation, bounded scratch and resource limits. The template allows one Pod, zero retries and a 60-second deadline. Default token automount is disabled. A read-only projected token file is specified for the issuer audience with a requested 600-second lifetime. No fixture uses the Orchestrator assignment secret.
 
-Run the workspace suite with `npm run verify`. On the intended local Kind lab, the tests below submit Job and policy definitions for server-side validation only.
+Run the workspace suite with `npm run verify`. On the intended local Kind lab, validate the private scope policy with a server-side dry run.
 
 ```sh
-VIO_DISPATCHER_KIND_DRY_RUN=1 npm run test:executions -- apps/worker-dispatcher/test/dispatch.spec.ts
 kubectl --context kind-security-lab apply --dry-run=server -k infrastructure/istio/dispatcher-mesh
 ```
 
@@ -43,4 +42,4 @@ The [private contract](../../docs/internal-api-contracts.md#module-6-dispatcher-
 
 ## Disposable Kind acceptance
 
-The [Kind runner](../../infrastructure/kubernetes/overlays/kind/dispatcher-acceptance/README.md) verified a single approved no-op Job through temporary impersonated Dispatcher permissions, enforcing admission, a duplicate-create conflict and owner UID checks. It removed the fixture and revoked the permissions. The test uses the original create response to verify the UID, and the runtime recovery contract for a lost response remains open. Live queue integration and worker authorization stay disabled.
+The Kind runner verified a single approved no-op Job through temporary impersonated Dispatcher permissions, enforcing admission, a duplicate-create conflict and owner UID checks. It removed the fixture and revoked the permissions. The test uses the original create response to verify the UID, and the runtime recovery contract for a lost response remains open. Live queue integration and worker authorization stay disabled.

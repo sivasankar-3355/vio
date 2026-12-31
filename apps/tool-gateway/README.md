@@ -53,8 +53,6 @@ After authentication and credential-scope matching, obtain independently verifie
 
 A stolen JWT may be replayed. Short lifetimes limit exposure and `jti` supports correlation. Execution idempotency and independent Dispatcher checks remain part of the approved flow. Future cross-service reuse could extract a reviewed verifier into an explicitly approved shared library, which would centralize cryptographic fixes and add a shared dependency. Keeping receiver-local adapters would preserve isolation and require coordinated updates. This module shares only existing wire-contract constants and keeps implementation local to the Tool Gateway.
 
-Run the stand-alone Gateway tests with `npm run test:executions -- apps/tool-gateway/test/operation-token.spec.ts`. The Express fixture binds loopback and uses no external services.
-
 ## Independent operation authorization
 
 Module 4.6.6 composes the verifier with current Gateway scope and the OPA
@@ -90,4 +88,4 @@ The queue accepts only `{"executionId":"<uuid>"}`, using that UUID as the BullMQ
 
 Recovery is request-driven. If a caller never retries, its grant expires. Scheduled reconciliation and independently claiming and rechecking work before creating Jobs belong to the Dispatcher. Queue deduplication applies while Redis retains the job. The existing atomic Dispatcher state claim remains necessary after job eviction or Redis data loss. There is no cross-system exactly-once guarantee.
 
-Run the fixture using `bash infrastructure/docker/redis/verify-execution-queue.sh` with the authenticated local MongoDB container running. It provisions a disposable MongoDB database and restricted identities, and starts and removes an authenticated loopback-only Redis container. No route, producer, consumer, worker or new infrastructure is deployed by the module. Live receiver enforcement, authenticated audit delivery and Redis isolation on Kind remain acceptance gates.
+The verification fixture used a disposable MongoDB database, restricted identities and a temporary authenticated loopback-only Redis container. No route, producer, consumer, worker or new infrastructure is deployed by the module. Live receiver enforcement, authenticated audit delivery and Redis isolation on Kind remain acceptance gates.

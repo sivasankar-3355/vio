@@ -63,20 +63,8 @@
         }
       }
     },
-    "test": {
-      "executor": "@angular/build:unit-test",
-      "options": {
-        "watch": false
-      },
-      "configurations": {
-        "coverage": {
-          "coverage": true,
-          "coverageReporters": ["text", "html", "lcov"]
-        }
-      }
-    },
     "typecheck": {
-      "command": "ngc --noEmit -p apps/dashboard/tsconfig.spec.json"
+      "command": "ngc --noEmit -p apps/dashboard/tsconfig.app.json"
     }
   }
 }

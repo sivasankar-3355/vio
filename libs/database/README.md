@@ -17,4 +17,4 @@ Command buffering, automatic collection creation and automatic indexing are disa
 
 The intended consumers are API Gateway, Tool Gateway, Worker Dispatcher, Finding Processing, Memory Service and Audit Service. Respect each service's data ownership and grant only the required collection permissions. Browser code, agents and workers cannot use this library. Nx import constraints are development controls. Runtime access depends on authenticated service credentials, MongoDB roles and deployment network restrictions.
 
-Run `npx nx test database` for offline tests. See the [local MongoDB guide](../../infrastructure/docker/mongodb/README.md) for the opt-in live verification.
+See the [local MongoDB guide](../../infrastructure/docker/mongodb/README.md) for provisioning and operational commands.

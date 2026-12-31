@@ -4,7 +4,7 @@ The Express API Gateway validates public GitHub repository URLs, establishes aut
 
 ## Current foundation
 
-The foundation implements the local HTTP server, environment validation, middleware, and health probes. It uses Express 5, strict TypeScript, Zod, dotenv, Helmet, CORS, Pino with pino-http, and express-rate-limit. Nx provides build and serve targets, infers lint from the workspace ESLint configuration, and runs the existing Vitest setup. The project is tagged `type:service` and `scope:api`.
+The foundation implements the local HTTP server, environment validation, middleware, and health probes. It uses Express 5, strict TypeScript, Zod, dotenv, Helmet, CORS, Pino with pino-http, and express-rate-limit. Nx provides build and serve targets, infers lint from the workspace ESLint configuration. The project is tagged `type:service` and `scope:api`.
 
 ```text
 apps/api/
@@ -12,18 +12,16 @@ apps/api/
 ├── project.json
 ├── eslint.config.mjs
 ├── tsconfig.app.json
-├── tsconfig.spec.json
-├── src/
-│   ├── app.ts              # Express factory and middleware composition
-│   ├── main.ts             # Configuration, HTTP listener, and shutdown
-│   ├── config/             # Environment schema and structured logging
-│   ├── controllers/        # Health and scan responses
-│   ├── errors/             # Application error contract
-│   ├── middleware/         # Request validation and error responses
-│   ├── routes/             # Health and versioned scan routing
-│   ├── scans/              # Scan policy, history, persistence and service
-│   └── validators/         # GitHub repository URL parsing
-└── test/                   # Offline tests and opt-in MongoDB integration tests
+└── src/
+    ├── app.ts              # Express factory and middleware composition
+    ├── main.ts             # Configuration, HTTP listener, and shutdown
+    ├── config/             # Environment schema and structured logging
+    ├── controllers/        # Health and scan responses
+    ├── errors/             # Application error contract
+    ├── middleware/         # Request validation and error responses
+    ├── routes/             # Health and versioned scan routing
+    ├── scans/              # Scan policy, history, persistence and service
+    └── validators/         # GitHub repository URL parsing
 ```
 
 ## Development
@@ -35,7 +33,6 @@ npm ci
 npx nx serve api
 npx nx build api
 npx nx lint api
-npx nx test api
 ```
 
 The development server listens at `http://127.0.0.1:3000` by default. Use the Nx serve target to resolve the built workspace libraries.
@@ -213,7 +210,7 @@ Future snapshot binding must verify the scan, authorized repository, checkout ex
 
 Errors use the existing sanitized application contract. Invalid input has separate `INVALID_SCAN_INPUT`, `INVALID_REPOSITORY_URL`, `INVALID_SCAN_ID`, `INVALID_SCAN_SCOPE`, or `INVALID_SCAN_TRANSITION` codes. Persistence errors include `DUPLICATE_SCAN_ID`, `SCAN_NOT_FOUND`, `SCAN_STATE_CONFLICT`, and `SCAN_STORAGE_ERROR`. Raw driver errors are discarded.
 
-Run `npx nx test api` for offline tests. The [MongoDB guide](../../infrastructure/docker/mongodb/README.md#scan-collection-provisioning) covers the administrative setup and live persistence, index, concurrency, and permission tests.
+The [MongoDB guide](../../infrastructure/docker/mongodb/README.md#scan-collection-provisioning) covers administrative provisioning. The [security verification report](../../docs/api-security-testing.md) records the earlier persistence, index, concurrency and permission checks.
 
 ## Findings and remediation retrieval
 
